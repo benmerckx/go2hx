@@ -403,7 +403,13 @@ function implicitConversion(e:Expr, ct:ComplexType, fromType:GoType, toType:GoTy
 		final pointer = toAnyInterface(e, fromType, info);
 		return macro ($pointer : $ct);
 	}
-	if (isUnsafePointer(fromType) && isPointer(toType)) {
+	if (isRef(fromType) && isUnsafePointer(toType)) {
+		// (the struct itself, not its interface wrapper: a conversion back
+		// may go to the struct it is embedded in)
+		final rt = toReflectType(fromType, info, [], false);
+		return macro (new go.AnyInterface($e, new go._internal.internal.reflect.Reflect._Type($rt)) : $ct);
+	}
+	if (isUnsafePointer(fromType) && (isPointer(toType) || isRef(toType))) {
 		final targetType = toReflectType(toType, info, [], false);
 		return macro ($e.__convert__($targetType) : $ct);
 	}

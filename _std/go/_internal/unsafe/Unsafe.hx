@@ -28,6 +28,21 @@ abstract UnsafePointer(go.AnyInterface) from go.AnyInterface to go.AnyInterface 
 				return this.value;
 			default:
 		}
+		// a struct embedded first, back to the struct it is embedded in (Go's
+		// "container of" at offset zero: TypeSpec links __container__)
+		switch [elemOf(fromType), elemOf(toType)] {
+			case [named(fromPath, _, _, _, _), named(toPath, _, _, _, _)] if (fromPath != toPath):
+				final target = className(toPath);
+				var value:Dynamic = this.value;
+				while (value != null) {
+					final cl = std.Type.getClass(value);
+					final name = cl != null ? std.Type.getClassName(cl) : null;
+					if (name == toPath || name == target)
+						return value;
+					value = cl != null && std.Reflect.hasField(value, "__container__") ? value.__container__ : null;
+				}
+			default:
+		}
 		// to
 		switch toType {
 			case basic(uintptr_kind):
@@ -57,6 +72,21 @@ abstract UnsafePointer(go.AnyInterface) from go.AnyInterface to go.AnyInterface 
 		trace("unimplemented unsafe conversion: " + fromType + " -> " + toType);
 		return this.value;
 	}
+}
+
+private function elemOf(t:go._internal.internal.reflect.GoType):go._internal.internal.reflect.GoType {
+	return switch t {
+		case pointerType(_.get() => elem), refType(_.get() => elem): elem;
+		default: t;
+	}
+}
+
+// a named type's class name at run time, when its path names its module (as
+// Reflect.asInterfaceValue resolves it)
+private function className(path:String):String {
+	final pack = path.split(".");
+	pack.remove(pack[pack.length - 2]);
+	return pack.join(".");
 }
 
 function sizeof(x:AnyInterface):GoUIntptr {

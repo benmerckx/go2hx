@@ -93,6 +93,17 @@ function typeType(spec:GoAst.TypeSpec, info:Info, local:Bool = false, hash:UInt 
 				for (name in names)
 					macro if ($i{name} != null) this.$name = $i{name}
 			];
+			// A struct embedded first sits at the container's address in Go,
+			// which unsafe.Pointer conversions back to the container rely on
+			// (Unsafe.UnsafePointer.__convert__ follows __container__).
+			final first = struct.fields.list[0];
+			if (first != null && first.names.length == 0 && fields.length > 0) {
+				final t = typeof(first.type, info, false);
+				if (isNamed(t) && getUnderlying(t).match(structType(_))) {
+					final name = fields[0].name;
+					exprs.push(macro if (this.$name != null) this.$name.__container__ = this);
+				}
+			}
 			final params = typer.fields.FieldList.getParams(spec.params, info, true);
 			var p:TypePath = {name: name, pack: [], params: params.map(p -> TPType(TPath({name: p.name, pack: []})))};
 			if (!local) {
@@ -482,6 +493,14 @@ function typeType(spec:GoAst.TypeSpec, info:Info, local:Bool = false, hash:UInt 
 						return new $p($a{args});
 					},
 				}),
+			});
+			// (the struct this one is embedded first in: above)
+			cl.fields.push({
+				name: "__container__",
+				pos: null,
+				access: [APublic],
+				meta: [{name: ":noCompletion", pos: null}],
+				kind: FVar(macro :Dynamic, macro null),
 			});
 			return cl;
 		case "InterfaceType": // type interface
