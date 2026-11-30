@@ -122,6 +122,9 @@ class Go {
 	 * @return Expr
 	 */
 	public static function typeAssert(e:AnyInterface, toType):Any {
+		// (a nil interface asserts to no type, as in Go: sync.Pool.Get when empty)
+		if (e == null || e.type == null)
+			throw "unable to assert";
 		var t = new go._internal.internal.reflect.Reflect._Type(toType);
 		// trace(e.type._common());
 		// trace(t._common());
