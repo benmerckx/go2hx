@@ -4,6 +4,15 @@ type cloneable[T any] interface{ Clone() T }
 
 type changer[T any] interface{ change(func(T)) }
 
+type keyed[K comparable, V cloneable[V]] struct {
+	key   K
+	value V
+}
+
+func (k *keyed[K, V]) update() { k.value = k.value.Clone() }
+
+type updater interface{ update() }
+
 type box[T cloneable[T]] struct{ value T }
 
 func (b *box[T]) change(apply func(T)) {
@@ -64,4 +73,10 @@ func main() {
 	println(e.change(), e.change(), e.value)
 	var ch changer[tag] = c
 	ch.change(func(t tag) { println("via interface", t) })
+	var u updater = &keyed[int, tag]{1, "k"}
+	u.update()
+	println(u.(*keyed[int, tag]).value)
+	var w updater = &keyed[string, list]{"l", list{5}}
+	w.update()
+	println(w.(*keyed[string, list]).value[0])
 }

@@ -557,7 +557,9 @@ class Go {
 		if (field == null)
 			throw "missing method: " + methodName;
 		for (candidate in [field].concat(field.overloads.get())) {
-			switch Context.follow(candidate.type) {
+			// fresh monomorphs for the method's own type parameters, like K
+			final monos = [for (_ in candidate.params) Context.typeof(macro cast null)];
+			switch Context.follow(TypeTools.applyTypeParameters(candidate.type, candidate.params, monos)) {
 				case TFun(args, ret) if (args.length > 0 && (Context.unify(self, args[0].t)
 					|| Context.unify(TypeTools.followWithAbstracts(self), args[0].t))):
 					return TFun(args.slice(1), ret);
