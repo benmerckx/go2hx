@@ -16,6 +16,7 @@ typedef IntermediateFunctionType = {
 	typeParams:GoAst.FieldList,
 	?instances:Array<Array<GoAst.ExprType>>,
 	?openInstances:Bool,
+	?instanceParams:Array<Bool>,
 	recvTypeParams:Array<GoType>,
 	results:GoAst.FieldList,
 	body:GoAst.BlockStmt,
@@ -242,8 +243,14 @@ private function noOverloadAccess(access:Array<Access>):Array<Access> {
 function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType> {
 	final genericTypes:Array<GenericType> = [];
 	if (func.recvTypeParams.length > 0) {
+		var index = 0;
 		for (param in func.recvTypeParams) {
+			final instanceTypes = instanceTypes(func, index++, info);
 			switch param {
+				case typeParam(name, [constraint]) if (instanceTypes != null):
+					if (func.openInstances == true)
+						instanceTypes.push(constraint);
+					genericTypes.push({name: name, types: instanceTypes});
 				case typeParam(name, params):
 					makeGenericTypes(name, params, genericTypes);
 				default:
@@ -268,7 +275,7 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 				switch t {
 					case typeParam(_, types):
 						makeGenericTypes(name, types, genericTypes);
-					case _ if (instanceTypes != null && isMethodInterface(t)):
+					case _ if (instanceTypes != null):
 						if (func.openInstances == true)
 							instanceTypes.push(t);
 						genericTypes.push({
@@ -302,7 +309,7 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 }
 
 private function instanceTypes(func:IntermediateFunctionType, index:Int, info:Info):Null<Array<GoType>> {
-	if (func.instances == null || func.instances.length == 0)
+	if (func.instances == null || func.instances.length == 0 || func.instanceParams == null || func.instanceParams[index] != true)
 		return null;
 	final types:Array<GoType> = [];
 	for (args in func.instances) {
@@ -454,6 +461,7 @@ function typeFunctionAnalyze(decl:GoAst.FuncDecl, data:Info, restricted:Array<St
 		typeParams: decl.type.typeParams,
 		instances: decl.instances,
 		openInstances: decl.openInstances,
+		instanceParams: decl.instanceParams,
 		recvTypeParams: [],
 		results: decl.type.results,
 		body: decl.body,

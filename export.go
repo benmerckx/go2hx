@@ -1639,7 +1639,7 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 					if ambiguousGeneric(fn.Origin().Type().(*types.Signature)) {
 						data["specialize"] = true
 					}
-					if _, ok := funcInstances[fn.Origin().FullName()]; ok {
+					if _, ok := instancesOf(fn); ok {
 						data["instanced"] = true
 					}
 				}
@@ -1672,7 +1672,7 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 		data["pos"] = parsePos(node.Pos(), pkg.fset)
 		data["end"] = parsePos(node.End(), pkg.fset)
 		if fn, ok := pkg.checker.Defs[node.Name].(*types.Func); ok {
-			if set, ok := funcInstances[fn.FullName()]; ok {
+			if set, ok := instancesOf(fn); ok {
 				list := make([][]map[string]interface{}, len(set.args))
 				for i, args := range set.args {
 					list[i] = make([]map[string]interface{}, len(args))
@@ -1682,6 +1682,7 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 				}
 				data["instances"] = list
 				data["openInstances"] = set.open
+				data["instanceParams"] = set.params
 			}
 		}
 	default:
@@ -1690,8 +1691,9 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 }
 
 type instanceSet struct {
-	args [][]types.Type
-	open bool
+	args   [][]types.Type
+	open   bool
+	params []bool // which type parameters are specialized per instance
 }
 
 // Concrete instantiations of generic funcs whose type parameters are
@@ -1700,56 +1702,278 @@ type instanceSet struct {
 // instead of to the interface, which would lose the concrete type.
 var funcInstances = map[string]*instanceSet{}
 
+type paramOwner struct {
+	key   string
+	index int
+}
+
+type pendingInstance struct {
+	set  *instanceSet
+	args []types.Type
+}
+
 func collectInstances(list []*packages.Package) {
+	owners := map[*types.TypeParam]paramOwner{}
+	var pending []pendingInstance
 	for _, pkg := range list {
 		if pkg.TypesInfo == nil {
 			continue
 		}
+		for _, obj := range pkg.TypesInfo.Defs {
+			registerOwners(obj, owners)
+		}
 		for ident, inst := range pkg.TypesInfo.Instances {
-			fn, ok := pkg.TypesInfo.Uses[ident].(*types.Func)
-			if !ok {
+			var key string
+			var params *types.TypeParamList
+			switch obj := pkg.TypesInfo.Uses[ident].(type) {
+			case *types.Func:
+				params = obj.Origin().Type().(*types.Signature).TypeParams()
+				key = obj.Origin().FullName()
+			case *types.TypeName:
+				named, ok := obj.Type().(*types.Named)
+				if !ok {
+					continue
+				}
+				params = named.Origin().TypeParams()
+				key = typeKey(named)
+			default:
 				continue
 			}
-			origin := fn.Origin()
-			sig := origin.Type().(*types.Signature)
-			if !hasMethodConstraint(sig) {
+			constrained := methodConstrained(params)
+			if constrained == nil {
 				continue
 			}
-			set := funcInstances[origin.FullName()]
+			set := funcInstances[key]
 			if set == nil {
-				set = &instanceSet{}
-				funcInstances[origin.FullName()] = set
+				set = &instanceSet{params: constrained}
+				funcInstances[key] = set
 			}
 			args := make([]types.Type, inst.TypeArgs.Len())
-			concrete := true
 			for i := range args {
 				args[i] = inst.TypeArgs.At(i)
-				if hasTypeParam(args[i], map[types.Type]bool{}) {
-					concrete = false
+			}
+			if set.concrete(args) {
+				set.add(args)
+			} else {
+				pending = append(pending, pendingInstance{set, args})
+			}
+		}
+	}
+	// Instantiations inside generic code take the concrete instances of
+	// their enclosing generic, until nothing new is found.
+	for changed := true; changed; {
+		changed = false
+		for _, p := range pending {
+			for _, args := range resolveInstance(p, owners) {
+				if p.set.concrete(args) && p.set.add(args) {
+					changed = true
 				}
 			}
-			if !concrete {
-				set.open = true
-				continue
+		}
+	}
+	for _, p := range pending {
+		if len(resolveInstance(p, owners)) == 0 {
+			p.set.open = true
+		}
+	}
+}
+
+func (set *instanceSet) concrete(args []types.Type) bool {
+	for i, arg := range args {
+		if set.params[i] && hasTypeParam(arg, map[types.Type]bool{}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (set *instanceSet) add(args []types.Type) bool {
+	if containsArgs(set.args, args) {
+		return false
+	}
+	set.args = append(set.args, args)
+	return true
+}
+
+func registerOwners(obj types.Object, owners map[*types.TypeParam]paramOwner) {
+	switch obj := obj.(type) {
+	case *types.Func:
+		sig := obj.Type().(*types.Signature)
+		for i := 0; i < sig.TypeParams().Len(); i++ {
+			owners[sig.TypeParams().At(i)] = paramOwner{obj.FullName(), i}
+		}
+		if sig.RecvTypeParams() == nil {
+			return
+		}
+		recv := sig.Recv().Type()
+		if pointer, ok := recv.(*types.Pointer); ok {
+			recv = pointer.Elem()
+		}
+		if named, ok := recv.(*types.Named); ok {
+			for i := 0; i < sig.RecvTypeParams().Len(); i++ {
+				owners[sig.RecvTypeParams().At(i)] = paramOwner{typeKey(named), i}
 			}
-			if !containsArgs(set.args, args) {
-				set.args = append(set.args, args)
+		}
+	case *types.TypeName:
+		if named, ok := obj.Type().(*types.Named); ok {
+			for i := 0; i < named.TypeParams().Len(); i++ {
+				owners[named.TypeParams().At(i)] = paramOwner{typeKey(named), i}
 			}
 		}
 	}
 }
 
-func hasMethodConstraint(sig *types.Signature) bool {
-	if sig.TypeParams() == nil || sig.RecvTypeParams() != nil {
-		return false
-	}
-	for i := 0; i < sig.TypeParams().Len(); i++ {
-		iface, ok := sig.TypeParams().At(i).Constraint().Underlying().(*types.Interface)
-		if ok && iface.IsMethodSet() && iface.NumMethods() > 0 {
-			return true
+// Substitutes the type parameters of an open instantiation with each concrete
+// instance of the generic that owns them.
+func resolveInstance(p pendingInstance, owners map[*types.TypeParam]paramOwner) [][]types.Type {
+	var key string
+	for i, arg := range p.args {
+		if !p.set.params[i] {
+			continue
+		}
+		for _, param := range typeParams(arg, nil) {
+			owner, ok := owners[param]
+			if !ok || (key != "" && key != owner.key) {
+				return nil
+			}
+			key = owner.key
 		}
 	}
-	return false
+	set := funcInstances[key]
+	if set == nil {
+		return nil
+	}
+	var result [][]types.Type
+	for _, ownerArgs := range set.args {
+		subs := map[*types.TypeParam]types.Type{}
+		for param, owner := range owners {
+			if owner.key == key && owner.index < len(ownerArgs) {
+				subs[param] = ownerArgs[owner.index]
+			}
+		}
+		args := make([]types.Type, len(p.args))
+		ok := true
+		for i, arg := range p.args {
+			if !p.set.params[i] {
+				args[i] = arg
+				continue
+			}
+			if args[i], ok = substitute(arg, subs); !ok {
+				break
+			}
+		}
+		if ok {
+			result = append(result, args)
+		}
+	}
+	return result
+}
+
+func typeParams(t types.Type, list []*types.TypeParam) []*types.TypeParam {
+	switch t := t.(type) {
+	case *types.TypeParam:
+		return append(list, t)
+	case *types.Pointer:
+		return typeParams(t.Elem(), list)
+	case *types.Slice:
+		return typeParams(t.Elem(), list)
+	case *types.Array:
+		return typeParams(t.Elem(), list)
+	case *types.Chan:
+		return typeParams(t.Elem(), list)
+	case *types.Map:
+		return typeParams(t.Elem(), typeParams(t.Key(), list))
+	case *types.Named:
+		for i := 0; i < t.TypeArgs().Len(); i++ {
+			list = typeParams(t.TypeArgs().At(i), list)
+		}
+	}
+	return list
+}
+
+func substitute(t types.Type, subs map[*types.TypeParam]types.Type) (types.Type, bool) {
+	if !hasTypeParam(t, map[types.Type]bool{}) {
+		return t, true
+	}
+	switch t := t.(type) {
+	case *types.TypeParam:
+		sub, ok := subs[t]
+		return sub, ok
+	case *types.Pointer:
+		elem, ok := substitute(t.Elem(), subs)
+		return types.NewPointer(elem), ok
+	case *types.Slice:
+		elem, ok := substitute(t.Elem(), subs)
+		return types.NewSlice(elem), ok
+	case *types.Array:
+		elem, ok := substitute(t.Elem(), subs)
+		return types.NewArray(elem, t.Len()), ok
+	case *types.Chan:
+		elem, ok := substitute(t.Elem(), subs)
+		return types.NewChan(t.Dir(), elem), ok
+	case *types.Map:
+		key, ok := substitute(t.Key(), subs)
+		if !ok {
+			return nil, false
+		}
+		elem, ok := substitute(t.Elem(), subs)
+		return types.NewMap(key, elem), ok
+	case *types.Named:
+		args := make([]types.Type, t.TypeArgs().Len())
+		for i := range args {
+			var ok bool
+			if args[i], ok = substitute(t.TypeArgs().At(i), subs); !ok {
+				return nil, false
+			}
+		}
+		named, err := types.Instantiate(nil, t.Origin(), args, false)
+		return named, err == nil
+	}
+	return nil, false
+}
+
+func typeKey(named *types.Named) string {
+	obj := named.Origin().Obj()
+	if obj.Pkg() == nil {
+		return obj.Name()
+	}
+	return "type " + obj.Pkg().Path() + "." + obj.Name()
+}
+
+// The instantiations relevant to a func: its own type parameters, or those
+// of its receiver's generic type.
+func instancesOf(fn *types.Func) (*instanceSet, bool) {
+	sig := fn.Origin().Type().(*types.Signature)
+	if sig.RecvTypeParams() != nil {
+		recv := sig.Recv().Type()
+		if pointer, ok := recv.(*types.Pointer); ok {
+			recv = pointer.Elem()
+		}
+		if named, ok := recv.(*types.Named); ok {
+			set, ok := funcInstances[typeKey(named)]
+			return set, ok
+		}
+		return nil, false
+	}
+	set, ok := funcInstances[fn.Origin().FullName()]
+	return set, ok
+}
+
+func methodConstrained(params *types.TypeParamList) []bool {
+	if params == nil {
+		return nil
+	}
+	result := make([]bool, params.Len())
+	found := false
+	for i := range result {
+		iface, ok := params.At(i).Constraint().Underlying().(*types.Interface)
+		result[i] = ok && iface.IsMethodSet() && iface.NumMethods() > 0
+		found = found || result[i]
+	}
+	if !found {
+		return nil
+	}
+	return result
 }
 
 func containsArgs(list [][]types.Type, args []types.Type) bool {
@@ -1806,8 +2030,6 @@ func hasTypeParam(t types.Type, seen map[types.Type]bool) bool {
 				return true
 			}
 		}
-	case *types.Alias:
-		return hasTypeParam(types.Unalias(t), seen)
 	}
 	return false
 }
@@ -1879,8 +2101,6 @@ func mentions(t types.Type, param *types.TypeParam, seen map[types.Type]bool) bo
 				return true
 			}
 		}
-	case *types.Alias:
-		return mentions(types.Unalias(t), param, seen)
 	}
 	return false
 }

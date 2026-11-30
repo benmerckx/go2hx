@@ -566,6 +566,7 @@ typedef FuncDecl = {
 	end:Int,
 	?instances:Array<Array<ExprType>>,
 	?openInstances:Bool,
+	?instanceParams:Array<Bool>,
 };
 
 typedef Object = {
