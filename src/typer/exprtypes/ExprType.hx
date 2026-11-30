@@ -1115,6 +1115,37 @@ function addPointerSuffix(ct:ComplexType, info:Info) {
 	}
 }
 
+// the signatures reflectMethod has emitted, per compile (its shared type data)
+final signatureNames = new haxe.ds.ObjectMap<{}, Map<String, Bool>>();
+
+// A method's entry in a reflected method set. Types share most of their
+// method signatures (embedded types promote whole sets), so each distinct
+// signature is built once, in a module of its own like a named type, and
+// the entries refer to it.
+private function reflectMethod(method:MethodType, info:Info, paths:Array<String>, equalityBool:Bool):Expr {
+	final name = HaxeAst.makeString(method.name);
+	final t = toReflectType(method.type.get(), info, paths.copy(), equalityBool);
+	final defName = "__sig__" + haxe.crypto.Md5.encode(new haxe.macro.Printer().printExpr(t)).substr(0, 16);
+	Compiler.mutex.acquire();
+	var emitted = signatureNames.get(info.reflectTypesData);
+	if (emitted == null)
+		signatureNames.set(info.reflectTypesData, emitted = []);
+	if (!emitted.exists(defName)) {
+		emitted[defName] = true;
+		info.reflectTypesData.defs.push({
+			name: defName,
+			pos: null,
+			fields: [],
+			pack: [],
+			meta: [{name: ":noCompletion", pos: null}],
+			kind: TDField(FVar(null, t)),
+		});
+	}
+	Compiler.mutex.release();
+	final shared = macro $i{'_internal.gotype.Gotype_${defName.toLowerCase()}.$defName'};
+	return macro new go._internal.internal.reflect.MethodType($name, {get: () -> $shared}, {get: () -> go._internal.internal.reflect.GoType.invalidType});
+}
+
 function toReflectType(t:GoType, info:Info, paths:Array<String>, equalityBool:Bool):MacroExpr {
 	return switch t {
 		case goType(type):
@@ -1152,12 +1183,8 @@ function toReflectType(t:GoType, info:Info, paths:Array<String>, equalityBool:Bo
 		case interfaceType(empty, methods):
 			final empty = empty ? macro true : macro false;
 			final methodExprs:Array<Expr> = [];
-			for (method in methods) {
-				final name = HaxeAst.makeString(method.name);
-				final t = toReflectType(method.type.get(), info, paths.copy(), equalityBool);
-				final recv = macro go._internal.internal.reflect.GoType.invalidType; // toReflectType(method.recv.get(), info, paths.copy());
-				methodExprs.push(macro new go._internal.internal.reflect.MethodType($name, {get: () -> $t}, {get: () -> $recv}));
-			}
+			for (method in methods)
+				methodExprs.push(reflectMethod(method, info, paths, equalityBool));
 			final e = macro go._internal.internal.reflect.GoType.interfaceType($empty, ${macro $a{methodExprs}});
 			e;
 		case invalidType:
@@ -1193,12 +1220,8 @@ function toReflectType(t:GoType, info:Info, paths:Array<String>, equalityBool:Bo
 				t = toReflectType(type, info, paths.copy(), equalityBool);
 				//trace(defName);
 				final methodExprs:Array<Expr> = [];
-				for (method in methods) {
-					final name = HaxeAst.makeString(method.name);
-					final t = toReflectType(method.type.get(), info, paths.copy(), equalityBool);
-					final recv = macro go._internal.internal.reflect.GoType.invalidType; // toReflectType(method.recv.get(), info, paths.copy());
-					methodExprs.push(macro new go._internal.internal.reflect.MethodType($name, {get: () -> $t}, {get: () -> $recv}));
-				}
+				for (method in methods)
+					methodExprs.push(reflectMethod(method, info, paths, equalityBool));
 				final e = macro go._internal.internal.reflect.GoType.named($path, ${macro $a{methodExprs}}, $t, false, {get: () -> null});
 				final def:TypeDefinition = {
 					name: defName,
