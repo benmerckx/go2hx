@@ -590,3 +590,63 @@ overload extern inline function readAt(_f, _b, _off) {
 function _fastrand() {
 	return std.Std.random(1) > 0 ? -std.Std.random(2147483647) - 1 : std.Std.random(2147483647);
 }
+
+// (fs.ErrNotExist through errors.Is, or the "no such file or directory" of
+// this file's own errors)
+function isNotExist(_err) {
+	if (_err == null)
+		return false;
+	return go._internal.errors.Errors_is_.is_(_err, go._internal.io.fs.Fs_errnotexist.errNotExist)
+		|| StringTools.endsWith(Std.string(_err.error()), "no such file or directory");
+}
+
+function isExist(_err) {
+	if (_err == null)
+		return false;
+	return go._internal.errors.Errors_is_.is_(_err, go._internal.io.fs.Fs_errexist.errExist)
+		|| StringTools.endsWith(Std.string(_err.error()), "file exists");
+}
+
+function mkdirAll(_path, _perm) {
+	try {
+		sys.FileSystem.createDirectory(_path);
+	} catch (e) {
+		return go._internal.errors.Errors_new_.new_("mkdir " + _path + ": " + e.details());
+	}
+	return null;
+}
+
+function userHomeDir() {
+	final home = std.Sys.getEnv(std.Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
+	if (home == null || home == "")
+		return {_0: ("" : go.GoString), _1: go._internal.errors.Errors_new_.new_("$HOME is not defined")};
+	return {_0: (home : go.GoString), _1: null};
+}
+
+// (Go's choice per system: os.UserCacheDir)
+function userCacheDir() {
+	final system = std.Sys.systemName();
+	if (system == "Windows") {
+		final dir = std.Sys.getEnv("LocalAppData");
+		if (dir == null || dir == "")
+			return {_0: ("" : go.GoString), _1: go._internal.errors.Errors_new_.new_("%LocalAppData% is not defined")};
+		return {_0: (dir : go.GoString), _1: null};
+	}
+	final home = std.Sys.getEnv("HOME");
+	if (system == "Mac") {
+		if (home == null || home == "")
+			return {_0: ("" : go.GoString), _1: go._internal.errors.Errors_new_.new_("$HOME is not defined")};
+		return {_0: (home + "/Library/Caches" : go.GoString), _1: null};
+	}
+	final xdg = std.Sys.getEnv("XDG_CACHE_HOME");
+	if (xdg != null && xdg != "")
+		return {_0: (xdg : go.GoString), _1: null};
+	if (home == null || home == "")
+		return {_0: ("" : go.GoString), _1: go._internal.errors.Errors_new_.new_("neither $XDG_CACHE_HOME nor $HOME are defined")};
+	return {_0: (home + "/.cache" : go.GoString), _1: null};
+}
+
+// (Haxe's sys has no way to set a file's times)
+function chtimes(_name, _atime, _mtime) {
+	return go._internal.errors.Errors_new_.new_("chtimes " + _name + ": not supported");
+}
