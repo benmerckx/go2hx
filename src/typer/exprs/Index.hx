@@ -29,6 +29,9 @@ function typeIndexExpr(expr:GoAst.IndexExpr, info:Info):Expr {
 			index = macro($index : go.GoInt); // explicit casting needed for macro typeParam system otherwise compilation breaks
 		case mapType(_.get() => indexType, _.get() => valueType):
 			index = typer.exprs.Expr.explicitConversion(typeof(expr.index, info, false), indexType, index, info, false);
+			// An instantiated map already carries the default for its value type.
+			if (isTypeParam(valueType))
+				return macro $x[$index];
 			final value = typer.exprs.Expr.defaultValue(valueType, info);
 			return macro($x[$index] ?? $value);
 		case signature(_, _.get() => params, _.get() => results, _, _.get() => typeParams): // generic param

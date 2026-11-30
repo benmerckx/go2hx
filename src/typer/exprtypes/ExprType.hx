@@ -75,7 +75,7 @@ function typeof(e:GoAst.Expr, info:Info, isNamed:Bool, paths:Array<String> = nul
 			} else {
 				final terms:Array<Dynamic> = hashTypeToExprType(constraint.embeds[0], info).terms;
 				if (terms == null) {
-					typeof(constraint.embeds[0], info, false, paths.copy());
+					typeParam(e.name, [typeof(constraint.embeds[0], info, false, paths.copy())]);
 				} else {
 					typeParam(e.name, [
 						for (term in terms) {

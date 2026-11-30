@@ -275,6 +275,10 @@ func normalizePath(path string) string {
 	path = strings.ReplaceAll(path, "-", "dash")
 	paths := strings.Split(path, "/")
 	for i := range paths {
+		name := strings.TrimLeft(paths[i], "_")
+		if name != "" && name[0] >= 'A' && name[0] <= 'Z' {
+			paths[i] = "pkg_" + paths[i]
+		}
 		if slices.Contains(reserved, paths[i]) {
 			paths[i] += "_"
 		}
@@ -366,6 +370,13 @@ var mutex sync.Mutex
 func sendData(conn net.Conn, data any) {
 	b, err := json.Marshal(data)
 	panicIfError(err)
+	if uncompressedProtocol {
+		if conn != nil {
+			_, err := conn.Write(createLenMessage(b))
+			panicIfError(err)
+		}
+		return
+	}
 	var buff bytes.Buffer
 	w, err := zlib.NewWriterLevel(&buff, zlib.BestCompression)
 	panicIfError(err)
@@ -471,6 +482,8 @@ const releaseMode packages.LoadMode = packages.NeedName |
 	packages.NeedTypes | packages.NeedTypesInfo |
 	packages.NeedModule | packages.NeedTypesSizes
 
+var uncompressedProtocol bool
+
 // main entry point
 func main() {
 	_ = make([]byte, 20<<20) // allocate 20 mb virtually
@@ -491,6 +504,7 @@ func main() {
 		analysis.PointerParseTest()
 		return
 	}
+	uncompressedProtocol = len(args) == 3 && args[1] == "-uncompressed"
 	port := args[len(args)-1]
 	CRLF := strings.ReplaceAll(string(stdListBytes), "\r\n", "\n")
 	CR := strings.ReplaceAll(CRLF, "\r", "\n")
@@ -592,13 +606,13 @@ var countInterface = 0
 
 // creata a hash type value uint32 from a types.Type in a pkg *PackageData
 func hashType(t types.Type, pkg *PackageData) (value uint32) {
-	e := pkg.typeMap.At(t)
-	if e == nil {
+	id, exists := pkg.typeMap[t]
+	if !exists {
 		pkg.typeMapIndex++
-		pkg.typeMap.Set(t, pkg.typeMapIndex)
+		pkg.typeMap[t] = pkg.typeMapIndex
 		value = pkg.typeMapIndex
 	} else {
-		value = e.(uint32)
+		value = id
 	}
 	return
 }
@@ -647,7 +661,7 @@ func parsePkgList(conn net.Conn, list []*packages.Package, excludes map[string]b
 
 			localExcludes := map[string]bool{}
 			checker := types.NewChecker(&conf, pkg.Fset, pkg.Types, pkg.TypesInfo)
-			pkgData := &PackageData{pkg.Fset, checker, make(map[uint32]map[string]interface{}), &typeutil.Map{}, 0, pkg.PkgPath}
+			pkgData := &PackageData{pkg.Fset, checker, make(map[uint32]map[string]interface{}), make(map[types.Type]uint32), 0, pkg.PkgPath}
 			//println("parseLocal:", pkg.PkgPath)
 			parseLocalPackage(pkg, pkgData, localExcludes, checker)
 			//println("parsePkg:", pkg.PkgPath)
@@ -1103,6 +1117,11 @@ func parseMethods(object types.Type, methodCache *typeutil.MethodSetCache, index
 	}
 	methods := []map[string]interface{}{}
 	for _, sel := range set {
+		// Do not emit forwarding wrappers for inaccessible promoted methods.
+		method := sel.Obj()
+		if index > 0 && !method.Exported() && method.Pkg() != nil && method.Pkg().Path() != pkg.PkgPath {
+			continue
+		}
 		if len(sel.Index()) > index {
 			recv := sel.Obj().Type().(*types.Signature).Recv()
 			var recvParseType map[string]interface{} = nil
@@ -1124,13 +1143,22 @@ type PackageData struct {
 	fset         *token.FileSet
 	checker      *types.Checker
 	hashMap      map[uint32]map[string]interface{}
-	typeMap      *typeutil.Map
+	typeMap      map[types.Type]uint32
 	typeMapIndex uint32
 	PkgPath      string
 }
 
 // parse the type information of node into json data
 func parseType(node interface{}, marked2 map[string]bool, pkg *PackageData) map[string]interface{} {
+	// Go aliases are transparent to the type representation, including
+	// instantiated generic aliases. Use the interface to also build on Go 1.21.
+	for {
+		alias, ok := node.(interface{ Rhs() types.Type })
+		if !ok {
+			break
+		}
+		node = alias.Rhs()
+	}
 	marked := copyMap(marked2)
 	data := make(map[string]interface{})
 	e := reflect.Indirect(reflect.ValueOf(node))
@@ -1445,6 +1473,25 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 	case *ast.DeclStmt:
 		data["pos"] = parsePos(node.Pos(), pkg.fset)
 	case *ast.SelectorExpr:
+		if selection := pkg.checker.Selections[node]; selection != nil {
+			var embedded []string
+			if selection.Kind() == types.FieldVal {
+				t := selection.Recv()
+				indices := selection.Index()
+				for _, index := range indices[:len(indices)-1] {
+					if pointer, ok := t.Underlying().(*types.Pointer); ok {
+						t = pointer.Elem()
+					}
+					field := t.Underlying().(*types.Struct).Field(index)
+					embedded = append(embedded, field.Name())
+					t = field.Type()
+				}
+			}
+			if embedded == nil {
+				embedded = []string{}
+			}
+			data["embeddedFields"] = embedded
+		}
 		typeAndValue := pkg.checker.Types[node.X.(ast.Expr)]
 		typ := typeAndValue.Type
 		switch typ2 := typ.(type) {

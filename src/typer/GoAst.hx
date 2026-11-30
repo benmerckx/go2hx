@@ -199,6 +199,7 @@ typedef SelectorExpr = {
 	// > Node,
 	x:Expr,
 	sel:Ident,
+	?embeddedFields:Array<String>,
 	recv:ExprType,
 	type:ExprType,
 };

@@ -1463,6 +1463,30 @@ class _Type {
 }
 
 class _Type_asInterface {
+	public dynamic function fields():(ReflectStructField -> Bool) -> Void
+		return yield -> {
+			for (i in 0...numField().toBasic())
+				if (!yield(field(i))) break;
+		};
+
+	public dynamic function methods():(ReflectMethod -> Bool) -> Void
+		return yield -> {
+			for (i in 0...numMethod().toBasic())
+				if (!yield(method(i))) break;
+		};
+
+	public dynamic function ins():(Type -> Bool) -> Void
+		return yield -> {
+			for (i in 0...numIn().toBasic())
+				if (!yield(in_(i))) break;
+		};
+
+	public dynamic function outs():(Type -> Bool) -> Void
+		return yield -> {
+			for (i in 0...numOut().toBasic())
+				if (!yield(out(i))) break;
+		};
+
 	public dynamic function _uncommon():Dynamic
 		return cast __self__.value._uncommon();
 

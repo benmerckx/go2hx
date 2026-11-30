@@ -467,7 +467,8 @@ function pass2(data:HaxeAst.HaxeFileType, info:typer.Typer.Info, recvFunctions:A
 						// fun.args = fun.args.slice(1);
 						// fun.expr = expr;
 						case FFun(fun):
-							final t = TPath({name: splitDepFullPathName(def.name, info), pack: []});
+							final receiverParams = def.params?.map(param -> TPType(TPath({name: param.name, pack: []})));
+							final t = TPath({name: splitDepFullPathName(def.name, info), pack: [], params: receiverParams});
 							if (field.meta == null)
 								field.meta = [];
 							field.meta.push({name: ":embeddededffieldsffun", pos: null});
@@ -476,7 +477,7 @@ function pass2(data:HaxeAst.HaxeFileType, info:typer.Typer.Info, recvFunctions:A
 							final fun:haxe.macro.Expr.Function = {
 								ret: fun.ret,
 								args: fun.args,
-								params: fun.params,
+								params: def.params,
 								expr: fun.expr,
 							}
 							switch fun.ret {

@@ -70,7 +70,8 @@ function main() {
 		Sys.println("rebuilding...");
 		rebuild = true;
 	}
-	build(rebuild);
+	final hxmc = args.contains("-compiler_hxmc") || args.contains("--compiler_hxmc");
+	build(rebuild, hxmc);
 
 	if (args.length <= 1) {
 		Sys.command("haxe extra/scripts/build-interp.hxml --help");
@@ -85,6 +86,11 @@ function main() {
 		args.push(last);
 	}
 	var debug = false;
+	if ((index = args.indexOf("-compiler_hxmc")) != -1 || (index = args.indexOf("--compiler_hxmc")) != -1) {
+		args.remove(args[index]);
+		setupHxmc(rebuild, args);
+		return;
+	}
 	if ((index = args.indexOf("-compiler_debug")) != -1 || (index = args.indexOf("--compiler_debug")) != -1) {
 		args.remove(args[index]);
 		debug = true;
@@ -265,7 +271,7 @@ function isWindows():Bool {
 	return Sys.systemName().toLowerCase() == "windows";
 }
 
-function build(rebuild:Bool) {
+function build(rebuild:Bool, hxmc:Bool = false) {
 	final command = executable(home + "/.go/bin/goup") + " version";
 	var process = new Process(command);
 	if (process.exitCode(true) != 0) {
@@ -294,16 +300,19 @@ function build(rebuild:Bool) {
 	process.close();
 
 	// run go compiler
-	if (!FileSystem.exists("go4hx") || rebuild) {
-		if (!FileSystem.exists("git/tools") || !FileSystem.exists("git/hxparser") || !FileSystem.exists("git/hxparse")) {
+	final helper = executable(hxmc ? "export/go4hx" : "go4hx");
+	if (!FileSystem.exists(helper) || rebuild) {
+		if (hxmc) FileSystem.createDirectory("export");
+		if (!FileSystem.exists("git/tools/go.mod") || !FileSystem.exists("git/haxeparser/src") || !FileSystem.exists("git/hxparse/src")) {
 			// update tools submodule
 			Sys.println("updating git submodules");
 			Sys.command("git submodule update --init --recursive");
 		}
 		Sys.println("build Go part of the compiler");
-		final command = goCommand + ' build .';
-		Sys.println(command);
-		final code = Sys.command(command);
+		// The pinned Go linker produces binaries that recent macOS rejects.
+		// Keep using the pinned Go toolchain for the packages being translated.
+		final builder = hxmc ? Sys.getEnv("GO2HX_GO_BUILD") ?? (Sys.systemName() == "Mac" ? "go" : goCommand) : goCommand;
+		final code = Sys.command(builder, ["build", "-o", helper, "."]);
 		if (code != 0) {
 			Sys.println("Failed to build Go compiler");
 			Sys.exit(code);
@@ -322,6 +331,22 @@ function setupNodeJS(rebuild:Bool, args:Array<String>) {
 	// args.unshift("--max-old-space-size=4096");
 	// args.unshift("--expose-gc");
 	Sys.command("node", args);
+}
+
+function setupHxmc(rebuild:Bool, args:Array<String>) {
+	final fileName = executable("export/go2hx");
+	if (!FileSystem.exists(fileName) || rebuild) {
+		final compiler = Sys.getEnv("HXMC_HAXE") ?? "hxmc";
+		final stdPath = Sys.getEnv("HAXE_STD_PATH");
+		Sys.putEnv("HAXE_STD_PATH", null);
+		// Replace the file instead of overwriting a previously signed Mach-O.
+		if (FileSystem.exists(fileName)) FileSystem.deleteFile(fileName);
+		final code = Sys.command(compiler, ["-cp", ".", "extra/scripts/build-hxmc.hxml"]);
+		Sys.putEnv("HAXE_STD_PATH", stdPath);
+		if (code != 0) Sys.exit(code);
+	}
+	final code = Sys.command(fileName, args);
+	if (code != 0) Sys.exit(code);
 }
 
 function setupCPP(rebuild:Bool, args:Array<String>, debug:Bool) {

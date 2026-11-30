@@ -49,50 +49,50 @@ function store(_m, _key, _value) {
 
 @:recv(Map_)
 function delete(_m, _key) {
-	@:privateAccess _m._mu.lock();
+	@:privateAccess _m.mapMutex.lock();
 	@:privateAccess _m.map.remove(_key);
-	@:privateAccess _m._mu.unlock();
+	@:privateAccess _m.mapMutex.unlock();
 }
 
 @:recv(Map_)
 function swap(_m,_key,_value):{_0:go.AnyInterface, _1:Bool} {
-	@:privateAccess _m._mu.lock();
+	@:privateAccess _m.mapMutex.lock();
 	if (@:privateAccess _m.map.exists(_key)) {
 		final oldValue = @:privateAccess _m.map.get(_key);
 		@:privateAccess _m.map.set(_key, _value);
-		@:privateAccess _m._mu.unlock();
+		@:privateAccess _m.mapMutex.unlock();
 		return {_0: oldValue, _1: true};
 	}else{
 		@:privateAccess _m.map.set(_key, _value);
-		@:privateAccess _m._mu.unlock();
+		@:privateAccess _m.mapMutex.unlock();
 		return {_0: null, _1: false};
 	}
 }
 
 @:recv(Map_)
 function loadOrStore(_m,_key,_value):{_0:go.AnyInterface, _1:Bool} {
-	@:privateAccess _m._mu.lock();
+	@:privateAccess _m.mapMutex.lock();
 	if (@:privateAccess _m.map.exists(_key)) {
 		final oldValue = @:privateAccess _m.map.get(_key);
-		@:privateAccess _m._mu.unlock();
+		@:privateAccess _m.mapMutex.unlock();
 		return {_0: oldValue, _1: true};
 	}else{
 		@:privateAccess _m.map.set(_key, _value);
-		@:privateAccess _m._mu.unlock();
+		@:privateAccess _m.mapMutex.unlock();
 		return {_0: _value, _1: false};
 	}
 }
 
 @:recv(Map_)
 function loadAndDelete(_m,_key,_value):{_0:go.AnyInterface, _1:Bool} {
-	@:privateAccess _m._mu.lock();
+	@:privateAccess _m.mapMutex.lock();
 	if (@:privateAccess _m.map.exists(_key)) {
 		final oldValue = @:privateAccess _m.map.get(_key);
 		@:privateAccess _m.map.remove(_key);
-		@:privateAccess _m._mu.unlock();
+		@:privateAccess _m.mapMutex.unlock();
 		return {_0: oldValue, _1: true};
 	}else{
-		@:privateAccess _m._mu.unlock();
+		@:privateAccess _m.mapMutex.unlock();
 		return {_0: null, _1: false};
 	}
 }
@@ -210,9 +210,9 @@ overload extern inline function wait_(_wg) {
 
 @:recv(Once)
 function do_(_o, _f) {
-	if (@:privateAccess _o._done == 1)
+	if (@:privateAccess _o.onceDone)
 		return;
-	@:privateAccess _o._done = 1;
+	@:privateAccess _o.onceDone = true;
 	_f();
 }
 

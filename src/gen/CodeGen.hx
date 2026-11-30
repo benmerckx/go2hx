@@ -187,7 +187,7 @@ function create(outputPath:String, module:typer.HaxeAst.Module, root:String):Str
 }
 
 private function runCmd(cmd:String) {
-	#if (target.threaded)
+	#if sys
 	final process = new sys.io.Process(cmd);
 	final code = process.exitCode();
 	process.close();

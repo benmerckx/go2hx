@@ -48,6 +48,7 @@ function typeSpec(spec:GoAst.TypeSpec, info:Info, local:Bool = false):TypeDefini
 				name: name,
 				pos: null,
 				pack: [],
+				params: typer.fields.FieldList.getParams(spec.params, info, true),
 				isExtern: isTitle(spec.name.name),
 				doc: gen.Doc.getDocComment(spec),
 				meta: [{name: ":follow", pos: null}],

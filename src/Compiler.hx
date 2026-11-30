@@ -16,6 +16,8 @@ import sys.net.Socket;
 var onComplete:(modules:Array<typer.HaxeAst.Module>, data:Dynamic) -> Void = null;
 var onUnknownExit:Void->Void = null;
 var modules:Array<typer.HaxeAst.Module> = [];
+var retainModules = true;
+var completedPackages = 0;
 var instance:CompilerInstanceData = null;
 #if target.threaded
 var threadPool = new ElasticThreadPool(4, 0.1);
@@ -51,7 +53,9 @@ function receivedData(buff:Bytes) {
 	// generate the code
 	final interopPackage = gen.CodeGen.create(instance.localPath + instance.outputPath, module, instance.root);
 	mutex.acquire();
-	final countPkgs = modules.push(module);
+	if (retainModules)
+		modules.push(module);
+	final countPkgs = ++completedPackages;
 	mutex.release();
 	final codeGenTime = measureTime();
 
@@ -106,6 +110,7 @@ function end(instance:CompilerInstanceData) {
 	onComplete(modules, instance.data);
 	programArgs = null;
 	modules = [];
+	completedPackages = 0;
 }
 /**
  * decode the buff data by uncompressing it, and then parsing the JSON
@@ -113,7 +118,12 @@ function end(instance:CompilerInstanceData) {
  * @return Dynamic
  */
 function decodeData(buff):Dynamic {
+	#if go2hx_hxmc
+	// This hxmc runtime cannot reliably inflate the helper's zlib frames.
+	final uncompressedData:Bytes = buff;
+	#else
 	final uncompressedData = haxe.zip.Uncompress.run(buff);
+	#end
 	final result = haxe.Json.parse(uncompressedData.toString());
 	// final result = haxe.Json.parse(buff.toString());
 	return result;
@@ -144,6 +154,9 @@ function runCompilerFromArgs(args:Array<String>) {
 	}
 
 	instance = createCompilerInstanceFromArgs(args);
+	// The source-only CLI writes each module immediately and has no consumer
+	// for its AST afterwards. Keep the ASTs for API callbacks and HXB builds.
+	retainModules = onComplete != null || instance.hxbBool || instance.printMain;
 
 	Sys.println("\nGo Imports for Haxe:");
 	setupCompiler(() -> {
@@ -185,7 +198,8 @@ function createCompilerInstanceFromArgs(args:Array<String>):CompilerInstanceData
 	};
 	instance.outputPath = "golibs/";
 	instance.root = "";
-	instance.tryBool = instance.hxbBool = true;
+	instance.tryBool = true;
+	instance.hxbBool = #if go2hx_hxmc false #else true #end;
 	var help = false;
 	var hxbOnly = false;
 	var moveStd = false;
@@ -352,8 +366,26 @@ function startGo4hx(port:Int) {
 	// return;
 	resetCount = 0;
 	// sys.thread.Thread.create(() -> Sys.command("./go4hx", ['' + port]));
-	if (instance == null || !instance.noRunGo4hx)
-		process = new sys.io.Process("./go4hx", ['' + port]);
+	if (instance == null || !instance.noRunGo4hx) {
+		#if go2hx_hxmc
+		final helper = Sys.systemName() == "Windows" ? "export/go4hx.exe" : "./export/go4hx";
+		final child = new sys.io.Process(helper, ["-uncompressed", Std.string(port)]);
+		if (Socket.select([server], null, null, 10).read.length == 0) {
+			final code = child.exitCode(false);
+			if (code != null) {
+				final error = child.stderr.readAll().toString();
+				child.close();
+				throw 'go4hx exited before connecting (code $code): $error';
+			}
+			child.kill();
+			child.close();
+			throw "go4hx did not connect within 10 seconds";
+		}
+		process = child;
+		#else
+		process = new sys.io.Process("./go4hx", [Std.string(port)]);
+		#end
+	}
 }
 
 var useThreadPool = false;

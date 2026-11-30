@@ -85,10 +85,12 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 			final combos = getGenericCombos(func, info, genericTypes);
 			var defs:Array<TypeDefinition> = [];
 			// access
-			access.push(AOverload);
-			if (access.indexOf(AInline) == -1)
-				access.push(AInline);
-			access.push(AExtern);
+			if (combos.length > 1) {
+				access.push(AOverload);
+				if (access.indexOf(AInline) == -1)
+					access.push(AInline);
+				access.push(AExtern);
+			}
 			// go over combination
 			var count = 0;
 			for (comboList in combos) {
@@ -555,19 +557,25 @@ function getRecvName(recv:GoAst.Expr, info:Info):String {
 	if (recv.id == "StarExpr" || recv.id == "IndexExpr" || recv.id == "IndexListExpr") {
 		return getRecvName(recv.x, info);
 	}
+	if (recv.id == "Ident") {
+		final declaredType = hashTypeToExprType(recv.type, info);
+		if (declaredType != null && declaredType.id == "Named")
+			return recvClassName(declaredType.path, info);
+	}
 	final t = typeof(recv, info, false);
-	// return className(recv.name, info);
 	switch t {
 		case named(path, _, _, _, _):
-			path = Path.withoutDirectory(path);
-			path = Path.extension(path);
-			final index = path.indexOf("[");
-			if (index != -1)
-				path = path.substr(0, index);
-			return className(path, info);
+			return recvClassName(path, info);
 		default:
 			throw info.panic() + "invalid recv type: " + t;
 	}
+}
+
+private function recvClassName(path:String, info:Info):String {
+	final index = path.indexOf("[");
+	if (index != -1)
+		path = path.substr(0, index);
+	return className(Path.extension(Path.withoutDirectory(path)), info);
 }
 
 private inline function getArgs(func, info):Array<FunctionArg> {

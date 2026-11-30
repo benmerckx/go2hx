@@ -213,12 +213,16 @@ final structs = [
 		}
 	},
 	"sync:Map_" => macro {
+		@:local var mapMutex = new go._internal.sync.Sync_mutex.Mutex();
 		@:local
 		var map = {
 			final m = new go.GoMap.GoAnyInterfaceMap<go.AnyInterface>();
 			m.__defaultValue__ = () -> null;
 			m;
 		};
+	},
+	"sync:Once" => macro {
+		@:local var onceDone:Bool = false;
 	},
 	"sync:WaitGroup" => macro {
 		@:local

@@ -28,6 +28,7 @@ private typedef Ref<T> = {
 }
 
 class Global {
+	public var rangeCounter:Int = 0;
 	public var pathNames:Map<String,Bool> = [];
 	public var tryBool:Bool = true;
 	public var localSpecs:Map<String, Array<GoAst.Spec>> = [];

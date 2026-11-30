@@ -11,6 +11,14 @@ function typeIncDecStmt(stmt:GoAst.IncDecStmt, info:Info):MacroExpr {
 	x = HaxeAst.escapeParens(x);
 	var t = typeof(stmt.x, info, false);
 	function setTok(x:Expr) {
+		switch getUnderlying(getVar(t)) {
+			case basic(int64_kind | uint64_kind):
+				// Haxe's ++/-- on a property requires Int. Go statements can
+				// use the equivalent compound assignment without that restriction.
+				final one = typer.exprs.Expr.explicitConversion(basic(int_kind), t, macro (1 : go.GoInt), info);
+				return stmt.tok == INC ? macro $x += $one : macro $x -= $one;
+			default:
+		}
 		return switch stmt.tok {
 			case INC: return (macro $x++);
 			case DEC: return (macro $x--);

@@ -20,6 +20,8 @@ function normalizePath(path:String):String {
 	if (path.length > 0 && path[0] == "vendor")
 		path.shift();
 	for (i in 0...path.length) {
+		if (~/^_*[A-Z]/.match(path[i]))
+			path[i] = "pkg_" + path[i];
 		if (io.Data.reserved.indexOf(path[i]) != -1) {
 			path[i] += "_";
 		}

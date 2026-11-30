@@ -94,6 +94,16 @@ abstract GoUIntptr(Dynamic) {
 	@:op(A & B) private static function and(a:GoUIntptr, b:GoUIntptr):GoUIntptr
 		return new GoUIntptr(a.address() & b.address());
 
+	@:op(A << B) private static function shl(a:GoUIntptr, b:GoUInt64):GoUIntptr {
+		final shift:GoInt = b;
+		return new GoUIntptr(b >= 32 ? 0 : a.toBasic() << shift.toBasic());
+	}
+
+	@:op(A >> B) private static function shr(a:GoUIntptr, b:GoUInt64):GoUIntptr {
+		final shift:GoInt = b;
+		return new GoUIntptr(b >= 32 ? 0 : a.toBasic() >>> shift.toBasic());
+	}
+
 	@:op(A++) inline function postInc():GoUIntptr {
 		return this = new GoUIntptr(address() + 1);
 	}

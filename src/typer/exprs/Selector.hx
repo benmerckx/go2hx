@@ -123,43 +123,65 @@ function typeSelectorExpr(expr:GoAst.SelectorExpr, info:Info):MacroExpr { // EFi
 			}
 		}
 	}
-	final restrictedFields:Array<String> = [];
-	final fields = getStructFields(typeX, restrictedFields, false);
-	if (fields.length > 0) {
-		var chains:Array<String> = []; // chains together a field selectors
-		function recursion(path:String, fields:Array<typer.exprtypes.ExprType.FieldType>, depth:Int) {
-			if (depth >= 20)
-				return;
-			for (field in fields) {
-				if (restrictedFields.contains(field.name))
-					continue;
-				var setPath = path + field.name;
-				final chainPath = setPath;
-				setPath += ".";
-				var structFields = getStructFields(field.type.get(), restrictedFields);
-				if (isPointer(field.type.get())) {
-					setPath += "value.";
-				}
-				if (structFields.length > 0)
-					recursion(setPath, structFields, depth + 1);
-				chains.push(chainPath);
+	if (expr.embeddedFields != null) {
+		var path = "";
+		for (goName in expr.embeddedFields) {
+			final fieldName = formatHaxeFieldName(goName, info);
+			final field = Lambda.find(getStructFields(typeX, []), field -> field.name == fieldName);
+			path += fieldName + ".";
+			if (field != null) {
+				typeX = field.type.get();
+				if (isPointer(typeX))
+					path += "value.";
+			} else {
+				typeX = null;
 			}
 		}
-		recursion("", fields, 0);
-		var fieldSize = 999999;
-		var setSel = selName;
-		// love you very much
-		for (chain in chains) {
-			final newFieldSize = chain.split(".").length;
-			final field = chain.substr(chain.lastIndexOf(".") + 1);
-			if (field == selName && newFieldSize < fieldSize) {
-				fieldSize = newFieldSize;
-				setSel = chain;
-			}
-		}
-		selName = setSel;
+		selName = path + selName;
+	} else {
+		// Selectors synthesized after Go type checking lack a promotion path.
+		selName = promotedSelector(typeX, selName);
 	}
 	return macro $x.$selName;
+}
+
+function promotedSelector(type:GoType, name:String):String {
+	var level = [{type: type, path: ""}];
+	final visited = new Map<String, Bool>();
+	for (_ in 0...20) {
+		final next = [];
+		for (entry in level) {
+			var receiver = entry.type;
+			if (isPointer(receiver) || isRef(receiver))
+				receiver = getElem(receiver);
+			switch receiver {
+				case named(path, _, _, _, _):
+					if (visited.exists(path))
+						continue;
+					visited[path] = true;
+				default:
+			}
+			final methods = [];
+			final fields = getStructFields(entry.type, methods);
+			if (methods.contains(name))
+				continue;
+			for (field in fields) {
+				if (field.name == name)
+					return entry.path + name;
+			}
+			for (field in fields) {
+				if (!field.embedded)
+					continue;
+				final fieldType = field.type.get();
+				final suffix = isPointer(fieldType) ? ".value." : ".";
+				next.push({type: fieldType, path: entry.path + field.name + suffix});
+			}
+		}
+		if (next.length == 0)
+			break;
+		level = next;
+	}
+	return name;
 }
 
 function selectorXIdent(x:MacroExpr, expr:GoAst.SelectorExpr, info:Info):MacroExpr {

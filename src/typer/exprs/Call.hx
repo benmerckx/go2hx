@@ -7,6 +7,14 @@ package typer.exprs;
  * @see https://go.dev/ref/spec#Calls
  */
 function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
+	// These Go specializations differ only in return type, which Haxe cannot
+	// use to choose an overload. Lower the standard-library conversion directly.
+	if (info.global.path == "internal.strconv" && expr.fun.id == "IndexExpr"
+		&& expr.fun.x.id == "Ident" && expr.fun.x.name == "bool2" && expr.args.length == 1) {
+		final condition = typer.exprs.Expr.typeExpr(expr.args[0], info);
+		final value = macro ((if ($condition) 1 else 0) : go.GoInt);
+		return typer.exprs.Expr.explicitConversion(basic(int_kind), typeof(expr, info, false), value, info);
+	}
 	var args:Array<Expr> = [];
 	var tupleArg:Expr = null;
 	var forceType = false;
@@ -499,8 +507,13 @@ private function getOriginVar(fromType:GoType, t:GoType):GoType {
 			}
 			if (anyInterfaceIndex != -1)
 				return params[anyInterfaceIndex];
-		case _var(_, _, _.get() => param):
-			return param;
+		case _var(_, _.get() => instantiated, _.get() => param):
+			switch param {
+				case named(_, _, _, _, _.get() => typeArgs) if (typeArgs != null && Lambda.exists(typeArgs, isTypeParam)):
+					return instantiated;
+				default:
+					return param;
+			}
 		default:
 	}
 	return getVar(t);

@@ -11,11 +11,21 @@ function typeRangeStmt(stmt:GoAst.RangeStmt, info:Info):MacroExpr { // for stmt
 	var xType = typeof(stmt.x, info, false);
 	var isChan = false;
 	var isArray = false;
+	var isInt = false;
+	var yieldArity = -1;
 	switch getUnderlying(xType) {
 		case chanType(_, _):
 			isChan = true;
 		case arrayType(_, _):
 			isArray = true;
+		case basic(int_kind | untyped_int_kind):
+			isInt = true;
+		case signature(_, _.get() => params, _) if (params.length == 1):
+			switch getSignature(getVar(params[0])) {
+				case signature(_, _.get() => yieldParams, _):
+					yieldArity = yieldParams.length;
+				default:
+			}
 		default:
 	}
 	x = HaxeAst.destructureExpr(x, xType).x;
@@ -56,6 +66,12 @@ function typeRangeStmt(stmt:GoAst.RangeStmt, info:Info):MacroExpr { // for stmt
 		key = macro __key__;
 		value = macro __value__;
 	}
+	if (yieldArity >= 0) {
+		return rangeOverFunction(x, [key, value], yieldArity, body, info);
+	}
+	if (isInt) {
+		return macro for ($key in 0...($x : go.GoInt).toBasic()) $body;
+	}
 	if (isChan) {
 		return macro for ($key in $x) $body;
 	}
@@ -63,4 +79,83 @@ function typeRangeStmt(stmt:GoAst.RangeStmt, info:Info):MacroExpr { // for stmt
 		return macro for ($key => $value in $x.__copy__()) $body;
 	}
 	return macro if ($x != null) for ($key => $value in $x) $body;
+}
+
+private function rangeOverFunction(iter:Expr, bindings:Array<Expr>, arity:Int, body:Expr, info:Info):Expr {
+	// Runtime states: ready (0), stopped (1), returning (2), inside yield (3).
+	final suffix = info.global.rangeCounter++;
+	final stateName = "__rangeState" + suffix;
+	final valueName = "__rangeReturn" + suffix;
+	final state = macro $i{stateName};
+	final result = macro $i{valueName};
+	var hasReturn = false;
+	var hasReturnValue = false;
+	var deferOnReturn = false;
+
+	function rewrite(e:Expr, nestedLoops:Int):Expr {
+		if (e == null || e.expr == null)
+			return e;
+		return switch e.expr {
+			case EFunction(_, _):
+				e;
+			case EFor({expr: EBinop(OpIn, _, {expr: EConst(CIdent("__deferstack__"))})}, _) if (info.global.deferBool):
+				// Return lowering normally drains the function's defers here.
+				// An iterator must finish its own cleanup before those run.
+				deferOnReturn = true;
+				macro {};
+			case EFor(it, loop):
+				toExpr(EFor(rewrite(it, nestedLoops), rewrite(loop, nestedLoops + 1)));
+			case EWhile(cond, loop, normal):
+				toExpr(EWhile(rewrite(cond, nestedLoops), rewrite(loop, nestedLoops + 1), normal));
+			case EBreak if (nestedLoops == 0):
+				macro { $state = 1; return false; };
+			case EContinue if (nestedLoops == 0):
+				macro { $state = 0; return true; };
+			case EReturn(value):
+				hasReturn = true;
+				final save = if (value != null) {
+					hasReturnValue = true;
+					macro $result = ${rewrite(value, nestedLoops)};
+				} else {
+					macro {};
+				};
+				macro { $save; $state = 2; return false; };
+			default:
+				haxe.macro.ExprTools.map(e, child -> rewrite(child, nestedLoops));
+		};
+	}
+
+	final args:Array<FunctionArg> = [
+		for (i in 0...arity) {
+			name: switch bindings[i].expr {
+				case EConst(CIdent(name)) if (name != "_"): name;
+				default: "__rangeIgnored" + i;
+			}
+		}
+	];
+	final loop = rewrite(body, 0);
+	final callback = toExpr(EFunction(FAnonymous, {
+		args: args,
+		ret: macro :Bool,
+		expr: macro {
+			if ($state != 0)
+				throw "invalid call to range iterator's yield function";
+			$state = 3;
+			@:mergeBlock $loop;
+			$state = 0;
+			return true;
+		},
+	}));
+	final statements = [macro var $stateName = 0];
+	if (hasReturnValue)
+		statements.push(macro var $valueName:Dynamic = null);
+	statements.push(macro $iter($callback));
+	statements.push(macro if ($state == 3) throw "range iterator recovered a loop panic");
+	if (hasReturn) {
+		final finish = hasReturnValue ? macro return cast $result : macro return;
+		final cleanup = deferOnReturn ? HaxeAst.typeDeferReturn(info, false) : macro {};
+		statements.push(macro if ($state == 2) { $cleanup; $finish; });
+	}
+	statements.push(macro $state = 1);
+	return macro $b{statements};
 }

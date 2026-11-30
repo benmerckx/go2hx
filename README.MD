@@ -202,6 +202,24 @@ haxelib dev go2hx .
 haxelib run go2hx build
 ```
 
+To build and run the compiler itself with hxmc, install `@hxmc/cli` in a
+Node project and point `HXMC_HAXE` at its `node_modules/.bin/haxe` executable.
+Run this from the Go module you want to translate:
+
+```sh
+HXMC_HAXE=/absolute/path/to/node_modules/.bin/haxe haxelib run go2hx -compiler_hxmc .
+```
+
+This builds `export/go2hx` and its Go helper on first use. Pass `-rebuild`
+after editing the compiler. On macOS, the helper is built with the `go`
+on your PATH so the executable works on current macOS. Package translation
+still uses the pinned Go version.
+To translate a module that needs a newer compiler, select it for the helper
+with `GO2HX_GO_BUILD` and pass `-systemgo` when translating the module.
+
+The hxmc path generates Haxe sources instead of HXB archives. Add `-cp golibs`
+to the application build and compile it with hxmc's `--custom-target hxmc=...`.
+
 ## Community
 
 [Haxe #go2hx discord channel](https://discord.gg/jgPcqC7DY2).
