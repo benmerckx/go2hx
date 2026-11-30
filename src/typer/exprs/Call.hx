@@ -166,7 +166,7 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 								case EConst(CIdent("null")):
 									getVar(params[i - skip]);
 								default:
-									getOriginVar(fromType, params[i - skip ]);
+									getOriginVar(fromType, params[i - skip], expr.instanced == true);
 							}
 							final oldToType = getVar(params[i - skip]);
 							if (!isAnyInterface(oldToType) && isAnyInterface(toType))
@@ -600,7 +600,7 @@ private function exprToString(fromType:GoType, toType:GoType, expr:Expr, info:In
 	return expr;
 }
 
-private function getOriginVar(fromType:GoType, t:GoType):GoType {
+private function getOriginVar(fromType:GoType, t:GoType, instanced:Bool = false):GoType {
 	if (t == null)
 		return t;
 	switch t {
@@ -608,6 +608,7 @@ private function getOriginVar(fromType:GoType, t:GoType):GoType {
 			if (params.length == 1) {
 				return switch params[0] {
 					case named("comparable", _, _, _, _): instantiated;
+					case constraint if (instanced && typer.decls.Function.isMethodInterface(constraint)): instantiated;
 					default: params[0];
 				};
 			}

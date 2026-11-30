@@ -14,6 +14,8 @@ typedef IntermediateFunctionType = {
 	varType:GoType,
 	varCT:GoType->ComplexType,
 	typeParams:GoAst.FieldList,
+	?instances:Array<Array<GoAst.ExprType>>,
+	?openInstances:Bool,
 	recvTypeParams:Array<GoType>,
 	results:GoAst.FieldList,
 	body:GoAst.BlockStmt,
@@ -250,9 +252,11 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 		}
 	}
 	if (func.typeParams != null && func.typeParams.list.length > 0) {
+		var index = 0;
 		for (param in func.typeParams.list) {
 			for (name in param.names) {
 				final name = name.name;
+				final instanceTypes = instanceTypes(func, index++, info);
 				final rawType = typeof(param.type, info, false);
 				final underlying = getUnderlying(rawType);
 				final t = switch rawType {
@@ -264,6 +268,13 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 				switch t {
 					case typeParam(_, types):
 						makeGenericTypes(name, types, genericTypes);
+					case _ if (instanceTypes != null && isMethodInterface(t)):
+						if (func.openInstances == true)
+							instanceTypes.push(t);
+						genericTypes.push({
+							name: name,
+							types: instanceTypes,
+						});
 					default:
 						genericTypes.push({
 							name: name,
@@ -288,6 +299,25 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 		}
 	}
 	return genericTypes;
+}
+
+private function instanceTypes(func:IntermediateFunctionType, index:Int, info:Info):Null<Array<GoType>> {
+	if (func.instances == null || func.instances.length == 0)
+		return null;
+	final types:Array<GoType> = [];
+	for (args in func.instances) {
+		final t = typeof(args[index], info, false);
+		if (!Lambda.exists(types, other -> goTypesEqual(other, t, 10)))
+			types.push(t);
+	}
+	return types;
+}
+
+function isMethodInterface(t:GoType):Bool {
+	return switch getUnderlying(t) {
+		case interfaceType(false, _): !t.match(named("comparable", _, _, _, _));
+		default: false;
+	}
 }
 
 function genericTypeName(t:GoType):String {
@@ -422,6 +452,8 @@ function typeFunctionAnalyze(decl:GoAst.FuncDecl, data:Info, restricted:Array<St
 		returnNamed: false,
 		returnTypes: null,
 		typeParams: decl.type.typeParams,
+		instances: decl.instances,
+		openInstances: decl.openInstances,
 		recvTypeParams: [],
 		results: decl.type.results,
 		body: decl.body,

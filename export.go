@@ -641,6 +641,7 @@ func parsePkgList(conn net.Conn, list []*packages.Package, excludes map[string]b
 			}
 		}
 	}
+	collectInstances(list)
 	// 2nd pass
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 20) // Semaphore to limit concurrency
@@ -1634,8 +1635,13 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 		if len(typeArgs) > 0 {
 			data["typeArgs"] = typeArgs
 			if ident != nil {
-				if fn, ok := pkg.checker.Uses[ident].(*types.Func); ok && ambiguousGeneric(fn.Type().(*types.Signature)) {
-					data["specialize"] = true
+				if fn, ok := pkg.checker.Uses[ident].(*types.Func); ok {
+					if ambiguousGeneric(fn.Origin().Type().(*types.Signature)) {
+						data["specialize"] = true
+					}
+					if _, ok := funcInstances[fn.Origin().FullName()]; ok {
+						data["instanced"] = true
+					}
 				}
 			}
 		}
@@ -1665,9 +1671,145 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 	case *ast.FuncDecl:
 		data["pos"] = parsePos(node.Pos(), pkg.fset)
 		data["end"] = parsePos(node.End(), pkg.fset)
+		if fn, ok := pkg.checker.Defs[node.Name].(*types.Func); ok {
+			if set, ok := funcInstances[fn.FullName()]; ok {
+				list := make([][]map[string]interface{}, len(set.args))
+				for i, args := range set.args {
+					list[i] = make([]map[string]interface{}, len(args))
+					for j, arg := range args {
+						list[i][j] = parseType(arg, map[string]bool{}, pkg)
+					}
+				}
+				data["instances"] = list
+				data["openInstances"] = set.open
+			}
+		}
 	default:
 	}
 	return data
+}
+
+type instanceSet struct {
+	args [][]types.Type
+	open bool
+}
+
+// Concrete instantiations of generic funcs whose type parameters are
+// constrained by method interfaces. Haxe can't call methods through an
+// unconstrained type parameter, so those funcs are specialized per instance
+// instead of to the interface, which would lose the concrete type.
+var funcInstances = map[string]*instanceSet{}
+
+func collectInstances(list []*packages.Package) {
+	for _, pkg := range list {
+		if pkg.TypesInfo == nil {
+			continue
+		}
+		for ident, inst := range pkg.TypesInfo.Instances {
+			fn, ok := pkg.TypesInfo.Uses[ident].(*types.Func)
+			if !ok {
+				continue
+			}
+			origin := fn.Origin()
+			sig := origin.Type().(*types.Signature)
+			if !hasMethodConstraint(sig) {
+				continue
+			}
+			set := funcInstances[origin.FullName()]
+			if set == nil {
+				set = &instanceSet{}
+				funcInstances[origin.FullName()] = set
+			}
+			args := make([]types.Type, inst.TypeArgs.Len())
+			concrete := true
+			for i := range args {
+				args[i] = inst.TypeArgs.At(i)
+				if hasTypeParam(args[i], map[types.Type]bool{}) {
+					concrete = false
+				}
+			}
+			if !concrete {
+				set.open = true
+				continue
+			}
+			if !containsArgs(set.args, args) {
+				set.args = append(set.args, args)
+			}
+		}
+	}
+}
+
+func hasMethodConstraint(sig *types.Signature) bool {
+	if sig.TypeParams() == nil || sig.RecvTypeParams() != nil {
+		return false
+	}
+	for i := 0; i < sig.TypeParams().Len(); i++ {
+		iface, ok := sig.TypeParams().At(i).Constraint().Underlying().(*types.Interface)
+		if ok && iface.IsMethodSet() && iface.NumMethods() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func containsArgs(list [][]types.Type, args []types.Type) bool {
+	for _, other := range list {
+		same := true
+		for i := range args {
+			if !types.Identical(other[i], args[i]) {
+				same = false
+				break
+			}
+		}
+		if same {
+			return true
+		}
+	}
+	return false
+}
+
+func hasTypeParam(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch t := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Pointer:
+		return hasTypeParam(t.Elem(), seen)
+	case *types.Slice:
+		return hasTypeParam(t.Elem(), seen)
+	case *types.Array:
+		return hasTypeParam(t.Elem(), seen)
+	case *types.Chan:
+		return hasTypeParam(t.Elem(), seen)
+	case *types.Map:
+		return hasTypeParam(t.Key(), seen) || hasTypeParam(t.Elem(), seen)
+	case *types.Tuple:
+		for i := 0; i < t.Len(); i++ {
+			if hasTypeParam(t.At(i).Type(), seen) {
+				return true
+			}
+		}
+	case *types.Signature:
+		return hasTypeParam(t.Params(), seen) || hasTypeParam(t.Results(), seen)
+	case *types.Struct:
+		for i := 0; i < t.NumFields(); i++ {
+			if hasTypeParam(t.Field(i).Type(), seen) {
+				return true
+			}
+		}
+	case *types.Named:
+		for i := 0; i < t.TypeArgs().Len(); i++ {
+			if hasTypeParam(t.TypeArgs().At(i), seen) {
+				return true
+			}
+		}
+	case *types.Alias:
+		return hasTypeParam(types.Unalias(t), seen)
+	}
+	return false
 }
 
 // A type parameter that has several type set terms but does not appear in the
