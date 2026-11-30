@@ -308,6 +308,14 @@ abstract GoMap<K, V>(IMap<K, V>) {
 @:dox(hide)
 class GoStringMap<T> extends BalancedTree<GoString, T> {
 	public var __defaultValue__:Void->T;
+
+	// (BalancedTree's copy is a BalancedTree: this class's comparison and default)
+	override public function copy():BalancedTree<GoString, T> {
+		final copied = new GoStringMap<T>();
+		copied.root = root;
+		copied.__defaultValue__ = __defaultValue__;
+		return copied;
+	}
 	override function compare(k1:GoString, k2:GoString):Int {
 		return if (k1 == k2) {
 			0;
@@ -342,6 +350,14 @@ class GoStringMap<T> extends BalancedTree<GoString, T> {
 @:dox(hide)
 class GoInt64Map<T> extends BalancedTree<GoInt64, T> {
 	public var __defaultValue__:Void->T;
+
+	// (BalancedTree's copy is a BalancedTree: this class's comparison and default)
+	override public function copy():BalancedTree<GoInt64, T> {
+		final copied = new GoInt64Map<T>();
+		copied.root = root;
+		copied.__defaultValue__ = __defaultValue__;
+		return copied;
+	}
 	override function compare(k1:GoInt64, k2:GoInt64):Int {
 		return if (k1 == k2) {
 			0;
@@ -370,6 +386,14 @@ typedef GoUInt64Map<T> = GoInt64Map<T>;
 /*
 class GoUInt64Map<T> extends BalancedTree<GoUInt64, T> {
 	public var __defaultValue__:Void->T;
+
+	// (BalancedTree's copy is a BalancedTree: this class's comparison and default)
+	override public function copy():BalancedTree<GoUInt64, T> {
+		final copied = new GoUInt64Map<T>();
+		copied.root = root;
+		copied.__defaultValue__ = __defaultValue__;
+		return copied;
+	}
 	override function compare(k1:GoUInt64, k2:GoUInt64):Int {
 		return if (k1 == k2) {
 			0;
@@ -442,8 +466,12 @@ class GoFloat64Map<T> implements haxe.Constraints.IMap<GoFloat64, T>  {
 	public function iterator()
 		return bt.iterator();
 
-	public function copy()
-		return bt.copy();
+	public function copy() {
+		final copied = new GoFloat64Map<T>();
+		copied.bt = bt.copy();
+		copied.__defaultValue__ = __defaultValue__;
+		return copied;
+	}
 
 	public function exists(key)
 		return bt.exists(key);
@@ -582,6 +610,14 @@ class GoChanMap<K, V> extends CompareMap<Chan<K>, V> {
 @:dox(hide)
 class GoUIntptrMap<T> extends BalancedTree<GoUIntptr, T> {
 	public var __defaultValue__:Void->T;
+
+	// (BalancedTree's copy is a BalancedTree: this class's comparison and default)
+	override public function copy():BalancedTree<GoUIntptr, T> {
+		final copied = new GoUIntptrMap<T>();
+		copied.root = root;
+		copied.__defaultValue__ = __defaultValue__;
+		return copied;
+	}
 	override function compare(k1:GoUIntptr, k2:GoUIntptr):Int {
 		return if (k1 == k2) {
 			0;
@@ -608,6 +644,14 @@ class GoUIntptrMap<T> extends BalancedTree<GoUIntptr, T> {
 @:dox(hide)
 class GoComplex128Map<T> extends BalancedTree<GoComplex128, T> {
 	public var __defaultValue__:Void->T;
+
+	// (BalancedTree's copy is a BalancedTree: this class's comparison and default)
+	override public function copy():BalancedTree<GoComplex128, T> {
+		final copied = new GoComplex128Map<T>();
+		copied.root = root;
+		copied.__defaultValue__ = __defaultValue__;
+		return copied;
+	}
 	override function compare(k1:GoComplex128, k2:GoComplex128):Int {
 		return if (k1 == k2) {
 			0;
@@ -753,10 +797,14 @@ class CompareMap<K,V> implements haxe.Constraints.IMap<K,V> {
 		return false;
 	}
 	public function copy():CompareMap<K,V> {
-		final copied = new CompareMap<K,V>();
+		// (the same map class: its key comparison and its default value)
+		final copied:Dynamic = std.Type.createInstance(std.Type.getClass(this), []);
 		copied._keys = _keys.copy();
 		copied._values = _values.copy();
-		return cast copied;
+		final self:Dynamic = this;
+		if (self.__defaultValue__ != null)
+			copied.__defaultValue__ = self.__defaultValue__;
+		return copied;
 	}
 	public function keys():Iterator<K> {
 		var ret = [];
@@ -852,7 +900,10 @@ private class IntMap<V> {
 		map.set(key,value);
 	}
 	public function copy() {
-		return map.copy();
+		final copied = new IntMap<V>();
+		copied.map = map.copy();
+		copied.__defaultValue__ = __defaultValue__;
+		return copied;
 	}
 
 	public function iterator() {
