@@ -80,9 +80,25 @@ function typeCompositeLit(expr:GoAst.CompositeLit, info:Info):MacroExpr {
 			}
 			if (keyValueBool) {
 				final fields = fields.copy();
+				// keys of fields promoted from embedded structs (Go 1.27), by
+				// the embedded field they are set through
+				final promoted = new Map<String, Array<{path:Array<FieldType>, value:GoAst.Expr}>>();
+				final promotedOrder:Array<String> = [];
 				for (i in 0...expr.elts.length) {
 					final elt:GoAst.KeyValueExpr = expr.elts[i];
 					final key = formatHaxeFieldName(elt.key.name, info);
+					if (!Lambda.exists(fields, field -> field.name == key)) {
+						final path = promotedPath(fields, key);
+						if (path != null) {
+							final embedded = path[0].name;
+							if (!promoted.exists(embedded)) {
+								promoted[embedded] = [];
+								promotedOrder.push(embedded);
+							}
+							promoted[embedded].push({path: path.slice(1), value: elt.value});
+							continue;
+						}
+					}
 					for (field in fields) {
 						if (field.name == key) {
 							final value = typer.exprs.Expr.explicitConversion(typeof(elt.value, info, false), field.type.get(),
@@ -96,6 +112,12 @@ function typeCompositeLit(expr:GoAst.CompositeLit, info:Info):MacroExpr {
 							break;
 						}
 					}
+				}
+				for (embedded in promotedOrder) {
+					final field = Lambda.find(fields, field -> field.name == embedded);
+					objectFields.push({field: embedded, expr: promotedLiteral(field.type.get(), promoted[embedded], info)});
+					if (isAlias)
+						fields.remove(field);
 				}
 				if (isAlias) {
 					for (field in fields) {
@@ -350,7 +372,52 @@ function compositeLitList(elem:GoType, keyValueBool:Bool, len:Int, underlying:Go
 		@:mergeBlock $b{exprs};
 		x;
 	} : go.GoMap<$keyComplexType, $valueComplexType>) : $ct);
-} private function hasKeyValueExpr(elts:Array<GoAst.Expr>) {
+} // the embedded fields leading to a promoted field, then the field itself
+private function promotedPath(fields:Array<FieldType>, key:String):Null<Array<FieldType>> {
+	for (field in fields)
+		if (field.embedded)
+			switch getUnderlying(field.type.get()) {
+				case structType(inner):
+					if (Lambda.exists(inner, f -> f.name == key))
+						return [field, Lambda.find(inner, f -> f.name == key)];
+					final path = promotedPath(inner, key);
+					if (path != null)
+						return [field].concat(path);
+				default:
+			}
+	return null;
+}
+
+// an embedded struct's literal of the promoted fields set through it
+private function promotedLiteral(t:GoType, entries:Array<{path:Array<FieldType>, value:GoAst.Expr}>, info:Info):Expr {
+	final fields:Array<ObjectField> = [];
+	final nested = new Map<String, Array<{path:Array<FieldType>, value:GoAst.Expr}>>();
+	final nestedTypes = new Map<String, GoType>();
+	final order:Array<String> = [];
+	for (entry in entries) {
+		if (entry.path.length == 1) {
+			final field = entry.path[0];
+			final value = typer.exprs.Expr.explicitConversion(typeof(entry.value, info, false), field.type.get(),
+				typer.exprs.Expr.typeExpr(entry.value, info), info);
+			fields.push({field: field.name, expr: value});
+			continue;
+		}
+		final name = entry.path[0].name;
+		if (!nested.exists(name)) {
+			nested[name] = [];
+			nestedTypes[name] = entry.path[0].type.get();
+			order.push(name);
+		}
+		nested[name].push({path: entry.path.slice(1), value: entry.value});
+	}
+	for (name in order)
+		fields.push({field: name, expr: promotedLiteral(nestedTypes[name], nested[name], info)});
+	final ct = toComplexType(t, info);
+	final e = toExpr(EObjectDecl(fields));
+	return macro($e : $ct);
+}
+
+private function hasKeyValueExpr(elts:Array<GoAst.Expr>) {
 
 	for (e in elts) {
 		if (e.id == "KeyValueExpr")
