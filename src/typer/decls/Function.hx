@@ -82,7 +82,7 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 		// block = macro throw "generic function is not supported";
 		final genericTypes = getGenericTypes(func, info);
 		if (genericTypes.length > 0) {
-			final combos = getGenericCombos(func, info, genericTypes);
+			final combos = uniqueCombos(getGenericCombos(func, info, genericTypes), info);
 			var defs:Array<TypeDefinition> = [];
 			// access
 			if (combos.length > 1) {
@@ -98,7 +98,19 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 				for (f in funcs)
 					defs.push(f);
 			}
-			
+			if (func.recvTypeParams.length == 0 && hasDuplicateOverloads(defs, func.name))
+				return [
+					for (i in 0...combos.length) {
+						final def = defs[i * 2];
+						def.name = func.name + specializationSuffix(combos[i], info);
+						switch def.kind {
+							case TDField(kind, access):
+								def.kind = TDField(kind, access.filter(a -> a != APrivate));
+							default:
+						}
+						def;
+					}
+				];
 			return defs;
 		}
 	}
@@ -327,6 +339,55 @@ function getGenericCombos(func:IntermediateFunctionType, info, genericTypes:Arra
 	if (genericTypes.length > 0)
 		recurse(0, []);
 	return combos;
+}
+
+private function hasDuplicateOverloads(defs:Array<TypeDefinition>, name:String):Bool {
+	final printer = new haxe.macro.Printer();
+	final seen = new Map<String, Bool>();
+	for (def in defs) {
+		if (def.name != name)
+			continue;
+		switch def.kind {
+			case TDField(FFun(f), _):
+				final key = f.args.map(arg -> printer.printComplexType(arg.type)).join(",");
+				if (seen.exists(key))
+					return true;
+				seen[key] = true;
+			default:
+		}
+	}
+	return false;
+}
+
+// Calls to specializations that overloads can't tell apart use this suffix.
+function specializationSuffix(types:Array<GoType>, info:Info):String {
+	final printer = new haxe.macro.Printer();
+	final key = types.map(t -> printer.printComplexType(toComplexType(haxeIdentity(t), info))).join("_");
+	return "__tp__" + ~/[^A-Za-z0-9]+/g.replace(key, "_");
+}
+
+// Named non-struct types are emitted as typedefs of their underlying type,
+// so combos differing only by such types would yield duplicate overloads.
+private function uniqueCombos(combos:Array<Array<GoType>>, info:Info):Array<Array<GoType>> {
+	final printer = new haxe.macro.Printer();
+	final seen = new Map<String, Bool>();
+	return combos.filter(combo -> {
+		final key = combo.map(t -> printer.printComplexType(toComplexType(haxeIdentity(t), info))).join(",");
+		if (seen.exists(key))
+			return false;
+		seen[key] = true;
+		return true;
+	});
+}
+
+private function haxeIdentity(t:GoType):GoType {
+	return switch t {
+		case named(_, _, underlying, _, _.get() => params) if ((params == null || params.length == 0)
+			&& !getUnderlying(underlying).match(structType(_) | interfaceType(_, _) | invalidType)):
+			haxeIdentity(underlying);
+		default:
+			t;
+	}
 }
 
 function typeFunctionAnalyze(decl:GoAst.FuncDecl, data:Info, restricted:Array<String>, isNamed:Bool, sel:String, recvName:String,

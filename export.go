@@ -1633,6 +1633,11 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 		}
 		if len(typeArgs) > 0 {
 			data["typeArgs"] = typeArgs
+			if ident != nil {
+				if fn, ok := pkg.checker.Uses[ident].(*types.Func); ok && ambiguousGeneric(fn.Type().(*types.Signature)) {
+					data["specialize"] = true
+				}
+			}
 		}
 		if t := pkg.checker.TypeOf(node.Fun); t != nil {
 			if signature, ok := t.Underlying().(*types.Signature); ok {
@@ -1663,6 +1668,79 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 	default:
 	}
 	return data
+}
+
+// A type parameter that has several type set terms but does not appear in the
+// parameters cannot be told apart by Haxe overloads, so such calls target a
+// specialization by name instead.
+func ambiguousGeneric(sig *types.Signature) bool {
+	if sig.TypeParams() == nil || sig.RecvTypeParams() != nil {
+		return false
+	}
+	for i := 0; i < sig.TypeParams().Len(); i++ {
+		param := sig.TypeParams().At(i)
+		if typeSetSize(param) > 1 && !mentions(sig.Params(), param, map[types.Type]bool{}) {
+			return true
+		}
+	}
+	return false
+}
+
+func typeSetSize(param *types.TypeParam) int {
+	iface, ok := param.Constraint().Underlying().(*types.Interface)
+	if !ok {
+		return 0
+	}
+	for i := 0; i < iface.NumEmbeddeds(); i++ {
+		if union, ok := iface.EmbeddedType(i).(*types.Union); ok {
+			return union.Len()
+		}
+	}
+	return 0
+}
+
+func mentions(t types.Type, param *types.TypeParam, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch t := t.(type) {
+	case *types.TypeParam:
+		return t == param
+	case *types.Pointer:
+		return mentions(t.Elem(), param, seen)
+	case *types.Slice:
+		return mentions(t.Elem(), param, seen)
+	case *types.Array:
+		return mentions(t.Elem(), param, seen)
+	case *types.Chan:
+		return mentions(t.Elem(), param, seen)
+	case *types.Map:
+		return mentions(t.Key(), param, seen) || mentions(t.Elem(), param, seen)
+	case *types.Tuple:
+		for i := 0; i < t.Len(); i++ {
+			if mentions(t.At(i).Type(), param, seen) {
+				return true
+			}
+		}
+	case *types.Signature:
+		return mentions(t.Params(), param, seen) || mentions(t.Results(), param, seen)
+	case *types.Struct:
+		for i := 0; i < t.NumFields(); i++ {
+			if mentions(t.Field(i).Type(), param, seen) {
+				return true
+			}
+		}
+	case *types.Named:
+		for i := 0; i < t.TypeArgs().Len(); i++ {
+			if mentions(t.TypeArgs().At(i), param, seen) {
+				return true
+			}
+		}
+	case *types.Alias:
+		return mentions(types.Unalias(t), param, seen)
+	}
+	return false
 }
 
 // turn a list of comments into valid json data of CommentGroup

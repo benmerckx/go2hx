@@ -20,6 +20,7 @@ function typeDeferStmt(stmt:GoAst.DeferStmt, info:Info):MacroExpr {
 		type: stmt.call.type,
 		objType: stmt.call.objType,
 		typeArgs: stmt.call.typeArgs,
+		specialize: stmt.call.specialize,
 	};
 	for (i in 0...stmt.call.args.length) {
 		var arg = typer.exprs.Expr.typeExpr(call.args[i], info);

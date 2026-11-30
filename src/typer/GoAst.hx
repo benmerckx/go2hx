@@ -251,6 +251,7 @@ typedef CallExpr = {
 	type:ExprType,
 	objType:ExprType,
 	typeArgs:Array<ExprType>,
+	?specialize:Bool,
 	?originalCallbacks:Array<ExprType>,
 };
 

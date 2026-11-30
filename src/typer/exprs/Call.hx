@@ -249,7 +249,7 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 			t = getUnderlyingRefNamed(t);
 			switch t {
 				case signature(_, _, _, _, _): // generic param
-					final fun = typer.exprs.Expr.typeExpr(expr.fun.x, info);
+					final fun = specialize(typer.exprs.Expr.typeExpr(expr.fun.x, info), expr, info);
 					genArgs(true);
 					final call = macro $fun($a{args});
 					return expr.originalCallbacks != null || isRef(typeof(expr, info, false)) ? returnExpr(call) : call;
@@ -497,13 +497,29 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 				}
 			}
 	}
-	var e = typer.exprs.Expr.typeExpr(expr.fun, info);
+	var e = specialize(typer.exprs.Expr.typeExpr(expr.fun, info), expr, info);
 	final type = typeof(expr.fun, info, false);
 	if (args.length == 0) {
 		genArgs(true, 0);
 	}
 	e = macro $e($a{args});
 	return returnExpr(e);
+}
+
+private function specialize(fun:Expr, expr:GoAst.CallExpr, info:Info):Expr {
+	if (expr.specialize != true || expr.typeArgs == null)
+		return fun;
+	final suffix = typer.decls.Function.specializationSuffix(expr.typeArgs.map(t -> typeof(t, info, false)), info);
+	function rename(e:Expr):Expr {
+		return switch e.expr {
+			case EConst(CIdent(name)): {expr: EConst(CIdent(name + suffix)), pos: e.pos};
+			case EField(x, name, kind): {expr: EField(x, name + suffix, kind), pos: e.pos};
+			case EParenthesis(inner): {expr: EParenthesis(rename(inner)), pos: e.pos};
+			case EMeta(meta, inner): {expr: EMeta(meta, rename(inner)), pos: e.pos};
+			default: e;
+		}
+	}
+	return rename(fun);
 }
 
 private function adaptGenericCallback(value:Expr, concrete:GoType, origin:GoType, toGeneric:Bool, info:Info):Expr {
