@@ -230,6 +230,13 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 		case "IndexExpr", "IndexListExpr": expr.fun.x;
 		default: expr.fun;
 	};
+	// TypeFor's type argument is gone at run time (Haxe erases it), so the
+	// call becomes the reflected type, as TypeOf has it for a value.
+	if (callee.id == "SelectorExpr" && callee.sel.objPath == "reflect" && callee.sel.name == "TypeFor" && expr.typeArgs?.length == 1) {
+		final t = typer.exprtypes.ExprType.toReflectType(typeof(expr.typeArgs[0], info, false), info, [], false);
+		return macro (new go._internal.internal.reflect.Reflect._Type_asInterface(go.Go.pointer(new go._internal.internal.reflect.Reflect._Type($t)),
+			null) : go._internal.reflect.Reflect_type_.Type_);
+	}
 	if (callee.id == "SelectorExpr" && callee.sel.objPath == "errors" && callee.sel.name == "AsType" && expr.typeArgs?.length == 1) {
 		final target = typeof(expr.typeArgs[0], info, false);
 		final ct = toComplexType(target, info);
