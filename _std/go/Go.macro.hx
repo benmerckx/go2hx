@@ -282,6 +282,8 @@ class Go {
 
 			p = createTypePath(isLocal, "_static_extension");
 			p.params = null;
+			final typeArgs = params;
+			final extensionPath = printer.printTypePath(p);
 			switch t {
 				case TType(_.get() => t2, _):
 					t = t2.type;
@@ -301,7 +303,11 @@ class Go {
 								continue;
 							final isPointer = field.meta.has(":pointer");
 							final methodName = field.name;
-							switch field.type {
+							final fieldType = switch field.type {
+								case TDynamic(_): instanceMethod(extensionPath, methodName, Context.typeof(self));
+								default: field.type;
+							}
+							switch fieldType {
 								case TFun(args, ret):
 									final genericArgs = [];
 									for (arg in args) {
@@ -322,7 +328,12 @@ class Go {
 									final f = {
 										expr: EFunction(FAnonymous, {
 											expr: e,
-											args: args.map(arg -> ({name: arg.name, type: null} : FunctionArg)),
+											// Typed so per-instance method overloads resolve
+											args: args.map(arg -> ({
+												name: arg.name,
+												type: typeArgs.length == t.params.length ? TypeTools.toComplexType(TypeTools.applyTypeParameters(arg.t,
+													t.params, typeArgs)) : null
+											} : FunctionArg)),
 											ret: null,
 										}),
 										pos: Context.currentPos(),
@@ -533,6 +544,27 @@ class Go {
 			$post;
 		};
 		return exprMacro;
+	}
+
+	// Methods of generic types specialized per instance are overloads on the
+	// static extension; pick the one whose receiver accepts this value.
+	static function instanceMethod(extensionPath:String, methodName:String, self:haxe.macro.Type):haxe.macro.Type {
+		final cl = switch Context.getType(extensionPath) {
+			case TInst(_.get() => cl, _): cl;
+			default: throw "invalid static extension: " + extensionPath;
+		}
+		final field = Lambda.find(cl.statics.get(), field -> field.name == methodName);
+		if (field == null)
+			throw "missing method: " + methodName;
+		for (candidate in [field].concat(field.overloads.get())) {
+			switch Context.follow(candidate.type) {
+				case TFun(args, ret) if (args.length > 0 && (Context.unify(self, args[0].t)
+					|| Context.unify(TypeTools.followWithAbstracts(self), args[0].t))):
+					return TFun(args.slice(1), ret);
+				default:
+			}
+		}
+		throw "no instance of " + methodName + " for " + TypeTools.toString(self);
 	}
 
 	static function isVoid(e:haxe.macro.Type):Bool {

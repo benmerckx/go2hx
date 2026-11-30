@@ -2,6 +2,8 @@ package main
 
 type cloneable[T any] interface{ Clone() T }
 
+type changer[T any] interface{ change(func(T)) }
+
 type box[T cloneable[T]] struct{ value T }
 
 func (b *box[T]) change(apply func(T)) {
@@ -60,4 +62,6 @@ func main() {
 	s := &store[string, *entry[string, tag]]{map[string]*entry[string, tag]{}}
 	e := &entry[string, tag]{s, "k", "v"}
 	println(e.change(), e.change(), e.value)
+	var ch changer[tag] = c
+	ch.change(func(t tag) { println("via interface", t) })
 }

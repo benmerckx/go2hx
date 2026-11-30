@@ -552,6 +552,12 @@ function pass2(data:HaxeAst.HaxeFileType, info:typer.Typer.Info, recvFunctions:A
 					default:
 				}
 			}
+			// Specialized per receiver instance, so no single signature fits
+			// the generic wrapper; the asInterface macro assigns a typed closure.
+			if (canImplementInterface && funcs.filter(func -> func.name == methodName).length > 1)
+				for (field in wrapper.fields)
+					if (field.name == methodName && field.kind.match(FVar(_, _)))
+						field.kind = FVar(macro :Dynamic);
 		}
 	}
 }
