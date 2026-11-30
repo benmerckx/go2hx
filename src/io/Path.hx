@@ -95,7 +95,6 @@ function getGlobalPath(info:Info):String {
 }
 
 function namedTypePath(path:String, info:Info):TypePath { // other parseTypePath
-	path = StringTools.replace(path, "go-", "");
 	// path = StringTools.replace(path, "_test.", ".");
 	final startCommandLineArg = "command-line-arguments.";
 	if (path.substr(0, startCommandLineArg.length) == startCommandLineArg) {

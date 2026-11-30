@@ -112,6 +112,15 @@ func (fs *funcScope) markJumpBlock(stmt *ast.BlockStmt, scopeIndex int, indepede
 	return stmt
 }
 
+// Preserve labeled branches when a range is lowered into a for loop.
+func (fs *funcScope) replaceRangeLabel(stmt *ast.RangeStmt, loop *ast.ForStmt) {
+	if label, ok := fs.loopLabelMap[stmt.Pos()]; ok {
+		fs.loopLabelMap[loop.Pos()] = label
+		fs.labelMapLoop[label] = loop
+		fs.labelMapPost[label] = loop.Post
+	}
+}
+
 // mark jumps of any stmt and return back the new list of stmts
 func (fs *funcScope) markJumps(stmt ast.Stmt, scopeIndex int) []ast.Stmt {
 	switch stmt := stmt.(type) {
@@ -485,12 +494,7 @@ func (fs *funcScope) markJumps(stmt ast.Stmt, scopeIndex int) []ast.Stmt {
 			keysExpr := ast.NewIdent("keys_" + fmt.Sprint(stmt.Pos()))
 			valuesExpr := ast.NewIdent("values_" + fmt.Sprint(stmt.Pos()))
 			forStmt := &ast.ForStmt{For: stmt.Body.Rbrace, Init: init, Body: stmt.Body, Cond: &ast.BinaryExpr{X: ident, Op: token.LSS, Y: &ast.CallExpr{Fun: ast.NewIdent("len"), Args: []ast.Expr{keysExpr}}}, Post: &ast.IncDecStmt{X: ident, Tok: token.INC}}
-			for labelName, stmt2 := range fs.labelMapLoop {
-				if stmt == stmt2 {
-					fs.labelMapLoop[labelName] = forStmt
-					break
-				}
-			}
+			fs.replaceRangeLabel(stmt, forStmt)
 			if stmt.Key != nil {
 				assign := defineExpr(stmt.Key, &ast.IndexExpr{X: keysExpr, Index: ident})
 				forStmt.Body.List = append([]ast.Stmt{assign}, forStmt.Body.List...)
@@ -536,12 +540,7 @@ func (fs *funcScope) markJumps(stmt ast.Stmt, scopeIndex int) []ast.Stmt {
 			keysExpr := ast.NewIdent("keys_" + fmt.Sprint(stmt.Pos()))
 			keysExpr.Obj = ast.NewObj(ast.Var, keysExpr.Name)
 			forStmt := &ast.ForStmt{For: stmt.Body.Rbrace, Init: init, Body: stmt.Body, Cond: &ast.BinaryExpr{X: lhs[0], Op: token.LSS, Y: &ast.CallExpr{Fun: ast.NewIdent("len"), Args: []ast.Expr{keysExpr}}}, Post: &ast.IncDecStmt{X: lhs[0], Tok: token.INC}}
-			for labelName, stmt2 := range fs.labelMapLoop {
-				if stmt == stmt2 {
-					fs.labelMapLoop[labelName] = forStmt
-					break
-				}
-			}
+			fs.replaceRangeLabel(stmt, forStmt)
 			getKeyExpr := &ast.IndexExpr{X: keysExpr, Index: lhs[0]}
 			if stmt.Key != nil {
 				assign := defineExpr(stmt.Key, getKeyExpr)
@@ -604,12 +603,7 @@ func (fs *funcScope) markJumps(stmt ast.Stmt, scopeIndex int) []ast.Stmt {
 			}
 			init := &ast.AssignStmt{Lhs: lhs, Tok: itok, TokPos: stmt.TokPos, Rhs: rhs}
 			forStmt := &ast.ForStmt{For: stmt.Body.Rbrace, Init: init, Body: stmt.Body, Cond: &ast.BinaryExpr{X: lhs[0], Op: token.LSS, Y: &ast.CallExpr{Fun: ast.NewIdent("len"), Args: []ast.Expr{stmt.X}}}, Post: &ast.IncDecStmt{X: lhs[0], Tok: token.INC}}
-			for labelName, stmt2 := range fs.labelMapLoop {
-				if stmt == stmt2 {
-					fs.labelMapLoop[labelName] = forStmt
-					break
-				}
-			}
+			fs.replaceRangeLabel(stmt, forStmt)
 			if stmt.Value != nil {
 				assign := assignExpr(stmt.Value, &ast.IndexExpr{X: stmt.X, Index: lhs[0]})
 				forStmt.Body.List = append([]ast.Stmt{assign}, forStmt.Body.List...)

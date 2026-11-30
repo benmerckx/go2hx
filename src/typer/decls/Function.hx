@@ -241,8 +241,14 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 		for (param in func.typeParams.list) {
 			for (name in param.names) {
 				final name = name.name;
-				final t = typeof(param.type, info, false);
-				final t = getUnderlying(t);
+				final rawType = typeof(param.type, info, false);
+				final underlying = getUnderlying(rawType);
+				final t = switch rawType {
+					case named(_, _, _, _, _.get() => args) if ((args == null || args.length == 0) && underlying.match(interfaceType(false, _))):
+						rawType;
+					default:
+						underlying;
+				};
 				switch t {
 					case typeParam(_, types):
 						makeGenericTypes(name, types, genericTypes);

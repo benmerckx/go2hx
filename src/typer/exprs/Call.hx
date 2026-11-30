@@ -172,17 +172,18 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 								}
 							}
 							args[i] = typer.exprs.Expr.explicitConversion(fromType, toType, args[i], info);
-							switch exprArgs[i - skip]?.id {
-								case "Ident":
-									final typeArgs = exprArgs[i - skip]?.typeArgs;
-									if (typeArgs != null && typeArgs.length > 0) {
-										switch fromType {
-											case signature(_, _.get() => params, _.get() => results, _, _.get() => typeParams):
-												args[i] = Index.typeFunctionLiteral([], params, results, args[i], info);
-											default:
-										}
-									}
-								default:
+							final arg = exprArgs[i - skip];
+							final typeArgs = switch arg?.id {
+								case "Ident": arg.typeArgs;
+								case "SelectorExpr": arg.sel.typeArgs;
+								default: null;
+							};
+							if (typeArgs != null && typeArgs.length > 0) {
+								switch getSignature(fromType) {
+									case signature(_, _.get() => params, _.get() => results, _, _):
+										args[i] = Index.typeFunctionLiteral([], params, results, args[i], info, true);
+									default:
+								}
 							}
 						}
 					default:
@@ -201,15 +202,33 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 		}
 		return returnExpr(typer.exprs.Expr.implicitConversion(e, ct, fromType, toType, info));
 	}
+	final callee = switch expr.fun.id {
+		case "IndexExpr", "IndexListExpr": expr.fun.x;
+		default: expr.fun;
+	};
+	if (callee.id == "SelectorExpr" && callee.sel.objPath == "errors" && callee.sel.name == "AsType" && expr.typeArgs?.length == 1) {
+		final target = typeof(expr.typeArgs[0], info, false);
+		final ct = toComplexType(target, info);
+		final zero = typer.exprs.Expr.defaultValue(target, info);
+		final pointer = typer.exprs.Expr.toAnyInterface(macro go.Go.pointer(__errorResult, true), pointerType({get: () -> target}), info);
+		genArgs(true);
+		return macro ({
+			final __error:go.Error = ${args[0]};
+			var __errorResult:$ct = $zero;
+			final __errorMatched = go._internal.errors.Errors_as.as(__error, $pointer);
+			{_0: __errorResult, _1: __errorMatched};
+		});
+	}
 	switch expr.fun.id {
 		case "IndexExpr", "IndexListExpr":
 			var t = typeof(expr.fun.x, info, false);
 			t = getUnderlyingRefNamed(t);
 			switch t {
 				case signature(_, _, _, _, _): // generic param
-					final expr = typer.exprs.Expr.typeExpr(expr.fun.x, info);
+					final fun = typer.exprs.Expr.typeExpr(expr.fun.x, info);
 					genArgs(true);
-					return macro $expr($a{args});
+					final call = macro $fun($a{args});
+					return isRef(typeof(expr, info, false)) ? returnExpr(call) : call;
 				default:
 			}
 		case "ArrayType":
@@ -511,7 +530,11 @@ private function getOriginVar(fromType:GoType, t:GoType):GoType {
 			if (anyInterfaceIndex != -1)
 				return params[anyInterfaceIndex];
 		case _var(_, _.get() => instantiated, _.get() => param):
-			switch param {
+			final base = switch param {
+				case pointerType(_.get() => elem), refType(_.get() => elem): elem;
+				default: param;
+			};
+			switch base {
 				case named(_, _, _, _, _.get() => typeArgs) if (typeArgs != null && Lambda.exists(typeArgs, isTypeParam)):
 					return instantiated;
 				default:

@@ -7,11 +7,18 @@ package typer.exprs;
  * @see https://go.dev/ref/spec#Selectors
  */
 function typeSelectorExpr(expr:GoAst.SelectorExpr, info:Info):MacroExpr { // EField
+	final kind = selectorKind(expr);
+	if (expr.sel.objPath != null && kind != GoAst.ObjKind.typ) {
+		// Imports are scoped to a Go source file. The serialized object carries
+		// its package even when merged files use the same name for two imports.
+		final name = typer.exprs.Ident.nameIdent(expr.sel.name, false, false, info, false, false, expr.sel.objPath);
+		return macro $i{name};
+	}
 	var selName = typer.exprs.Ident.nameIdent(expr.sel.name, false, false, info, false, true);
 	expr.x = GoAst.escapeParensRaw(expr.x);
 	var x = typer.exprs.Expr.typeExpr(expr.x, info);
 	// if ident is type
-	if (selectorKind(expr) == GoAst.ObjKind.typ) {
+	if (kind == GoAst.ObjKind.typ) {
 		if (expr.x.id == "StarExpr")
 			expr.x = expr.x.x;
 		switch expr.x.id {

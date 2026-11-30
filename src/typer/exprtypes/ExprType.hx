@@ -69,6 +69,11 @@ function typeof(e:GoAst.Expr, info:Info, isNamed:Bool, paths:Array<String> = nul
 				return info.typeParamMap[e.name];
 			if (constraint != null && constraint.path == "comparable")
 				return typeParam(e.name, [named("comparable", [], invalidType, true, {get: () -> []})]);
+			if (constraint?.id == "Named" && (constraint.params == null || constraint.params.length == 0)) {
+				final t = typeof(constraint, info, false, paths.copy());
+				if (getUnderlying(t).match(interfaceType(false, _)))
+					return typeParam(e.name, [t]);
+			}
 			if (constraint != null && constraint.embeds == null) {
 				constraint = hashTypeToExprType(constraint.underlying, info);
 			}

@@ -309,6 +309,12 @@ function wrapperExpr(t:GoType, y:Expr, info:Info):MacroExpr {
 			if (isInterface(type)) {
 				return selfPointer ? self : y;
 			}
+			// Operations on a defined scalar can have its underlying Haxe type.
+			// Preserve the Go name so the macro selects the correct method table.
+			if (!selfPointer && getUnderlying(type).match(basic(_))) {
+				final ct = toComplexType(t, info);
+				y = macro ($y : $ct);
+			}
 			final rt = toReflectType(originalType, info, [], false);
 			return macro go.Go.asInterface($y, $rt);
 		default:

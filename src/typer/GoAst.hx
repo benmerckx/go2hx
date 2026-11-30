@@ -523,6 +523,7 @@ typedef ImplicitType = {
 typedef TypeSpec = {
 	doc:CommentGroup,
 	name:Ident,
+	?localName:String,
 	assign:Pos,
 	type:Expr,
 	comment:CommentGroup,

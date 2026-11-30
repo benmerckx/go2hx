@@ -564,6 +564,7 @@ function typeType(spec:GoAst.TypeSpec, info:Info, local:Bool = false, hash:UInt 
 						HaxeAst.addLocalMethod(field.name, field.pos, field.meta, field.doc, [], f, staticExtension, wrapper, false, false);
 						f.expr = null;
 						f.args.shift();
+						f.params = null;
 					default:
 				}
 			}

@@ -11,15 +11,15 @@ function typeRangeStmt(stmt:GoAst.RangeStmt, info:Info):MacroExpr { // for stmt
 	var xType = typeof(stmt.x, info, false);
 	var isChan = false;
 	var isArray = false;
-	var isInt = false;
+	var intKind:Null<GoAst.BasicKind> = null;
 	var yieldArity = -1;
 	switch getUnderlying(xType) {
 		case chanType(_, _):
 			isChan = true;
 		case arrayType(_, _):
 			isArray = true;
-		case basic(int_kind | untyped_int_kind):
-			isInt = true;
+		case basic(kind) if ((kind : Int) >= (GoAst.BasicKind.int_kind : Int) && (kind : Int) <= (GoAst.BasicKind.uintptr_kind : Int)):
+			intKind = kind;
 		case signature(_, _.get() => params, _) if (params.length == 1):
 			switch getSignature(getVar(params[0])) {
 				case signature(_, _.get() => yieldParams, _):
@@ -69,8 +69,33 @@ function typeRangeStmt(stmt:GoAst.RangeStmt, info:Info):MacroExpr { // for stmt
 	if (yieldArity >= 0) {
 		return rangeOverFunction(x, [key, value], yieldArity, body, info);
 	}
-	if (isInt) {
-		return macro for ($key in 0...($x : go.GoInt).toBasic()) $body;
+	if (intKind != null) {
+		final counter = basic(intKind);
+		final counterType = toComplexType(counter, info);
+		final bindingType = stmt.key == null ? counter : typeof(stmt.key, info, false);
+		final suffix = info.global.rangeCounter++;
+		final indexName = "__rangeIndex" + suffix;
+		final limitName = "__rangeLimit" + suffix;
+		final index = macro $i{indexName};
+		final limit = macro $i{limitName};
+		final bound = typer.exprs.Expr.explicitConversion(xType, counter, x, info);
+		final binding = switch key.expr {
+			case EConst(CIdent(name)) if (name != "_"):
+				final value = typer.exprs.Expr.explicitConversion(counter, bindingType, index, info);
+				final type = toComplexType(bindingType, info);
+				macro var $name:$type = $value;
+			default:
+				macro {};
+		};
+		return macro {
+			final $limitName:$counterType = $bound;
+			var $indexName:$counterType = 0;
+			while ($index < $limit) {
+				$binding;
+				$index++;
+				$body;
+			}
+		};
 	}
 	if (isChan) {
 		return macro for ($key in $x) $body;

@@ -688,7 +688,7 @@ function set(_v) {
 	final gt = @:privateAccess _x.value.type._common();
 	if (value != null) {
 		final cl = std.Type.getClassName(std.Type.getClass(value));
-		if (std.StringTools.endsWith(cl, "_asInterface")) {
+		if (cl != null && std.StringTools.endsWith(cl, "_asInterface")) {
 			value = (value : Dynamic).__underlying__().value;
 		};
 	};
@@ -740,6 +740,9 @@ function set(_v) {
 				value.set(key, value);
 			}
 			// value.__setData__(x);
+			go._internal.internal.reflect.Reflect._set(_v);
+		case go._internal.internal.reflect.Reflect.KindType.pointer:
+			@:privateAccess _v.value = new go.AnyInterface(value, _x.value.type);
 			go._internal.internal.reflect.Reflect._set(_v);
 		default:
 			@:privateAccess _v.value = _x.value;
@@ -807,14 +810,7 @@ function isNil(_v) {
 					};
 					value == null;
 				default:
-					if (value == null) {
-						true;
-					} else {
-						// hasSet is by default false, figure out when it is set to true TODO
-						final b = (value : go.Pointer<Dynamic>).hasSet();
-						trace("hasSet: " + b);
-						b;
-					}
+					value == null;
 			}
 		case go._internal.internal.reflect.Reflect.KindType.func:
 			value == null;

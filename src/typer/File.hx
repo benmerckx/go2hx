@@ -528,45 +528,25 @@ function pass2(data:HaxeAst.HaxeFileType, info:typer.Typer.Info, recvFunctions:A
 		for (i in 0...local.length) {
 			final decl = local[i];
 			final funcs = typer.decls.Function.typeFunction(decl.func, info, restrictedNames, isNamed, decl.sel, pkg, decl.recvName);
-			// asInterface
-			final tempRecv = decl.func.recv;
-			final tempBody = decl.func.body;
-			//decl.func.recv = null;
-			decl.func.body = {
-				lbrace: 0,
-				rbrace: 0,
-				list: [],
-			};
-			final asInterfaceFuncs = typer.decls.Function.typeFunction(decl.func, info, restrictedNames, isNamed, decl.sel, pkg, decl.recvName);
-			decl.func.body = tempBody;
-			//decl.func.recv = tempRecv;
-			if (asInterfaceFuncs != null && asInterfaceFuncs.length > 0) {
-				final asInterfaceFunc = asInterfaceFuncs[0];
-				switch asInterfaceFunc.kind {
-					case TDField(kind, access):
-						switch kind {
-							case FFun(fun):
-								// recv func named
-								HaxeAst.addLocalMethod(asInterfaceFunc.name, asInterfaceFunc.pos, asInterfaceFunc.meta, asInterfaceFunc.doc, access, fun,
-									null, wrapper, true, def.params != null && def.params.length > 0);
-							default:
-						}
-					default:
-				}
-			}
+			final methodName = formatHaxeFieldName(decl.func.name.name, info);
+			// Only methods without their own type parameters can implement interfaces.
+			final canImplementInterface = decl.func.type.typeParams == null;
 			// static extension
 			for (func in funcs) {
 				switch func.kind {
 					case TDField(kind, access):
 						switch kind {
 							case FFun(fun):
+								final hasReceiverParams = def.params != null && def.params.length > 0;
+								// Use the exported method name, rather than a specialized helper.
+								final methodWrapper = canImplementInterface && func.name == methodName ? wrapper : null;
 								final patchName = info.global.module.path + "." + def.name + ":" + func.name;
 								func.meta.push({name: ":tdfield", pos: null});
 								if (gen.Patch.funcInline.indexOf(patchName) != -1 && access.indexOf(AInline) == -1)
 									access.push(AInline);
 								// recv func named
-								HaxeAst.addLocalMethod(func.name, func.pos, func.meta, func.doc, access, fun, staticExtension, null,
-									true, def.params != null && def.params.length > 0);
+								HaxeAst.addLocalMethod(func.name, func.pos, func.meta, func.doc, access, fun, staticExtension, methodWrapper,
+									true, hasReceiverParams);
 							default:
 						}
 					default:

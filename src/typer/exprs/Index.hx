@@ -64,16 +64,13 @@ function typeIndexExpr(expr:GoAst.IndexExpr, info:Info):Expr {
 	return macro $x[$index];
 }
 
-function typeFunctionLiteral(args:Array<Expr>, params:Array<GoType>, results:Array<GoType>, x:Expr, info:Info):MacroExpr {
-	final funcArgs = params.map(param -> switch param {
-		case _var(name, _.get() => type):
-			({
-				name: name,
-				type: toComplexType(type, info),
-			} : FunctionArg);
-		default:
-			throw info.panic() + "param not var: " + param;
-	});
+function typeFunctionLiteral(args:Array<Expr>, params:Array<GoType>, results:Array<GoType>, x:Expr, info:Info, typed:Bool = false):MacroExpr {
+	final funcArgs:Array<FunctionArg> = [
+		for (i in 0...params.length) switch params[i] {
+			case _var(name, _.get() => type): {name: name, type: toComplexType(type, info)};
+			case param: {name: '_$i', type: toComplexType(param, info)};
+		}
+	];
 	final exprArgs = funcArgs.map(arg -> macro $i{arg.name});
 	if (funcArgs.length > 0 && HaxeAst.isRestType(funcArgs[funcArgs.length - 1].type)) {
 		exprArgs[exprArgs.length - 1] = macro...$e{exprArgs[exprArgs.length - 1]};
@@ -82,9 +79,9 @@ function typeFunctionLiteral(args:Array<Expr>, params:Array<GoType>, results:Arr
 	var expr = macro $x($a{args.concat(exprArgs)});
 	if (!HaxeAst.isVoid(ret))
 		expr = macro return $expr;
-	for (arg in funcArgs) {
-		arg.type = null;
-	}
+	if (!typed)
+		for (arg in funcArgs)
+			arg.type = null;
 	final e = toExpr(EFunction(FAnonymous, {
 		ret: typer.HaxeAst.isVoid(ret) ? ret : null,
 		args: funcArgs,

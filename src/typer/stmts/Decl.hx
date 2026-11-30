@@ -24,10 +24,15 @@ function typeDeclStmt(stmt:GoAst.DeclStmt, info:Info):MacroExpr {
 				case "TypeSpec":
 					var spec:GoAst.TypeSpec = spec;
 					final name = spec.name.name;
-					final pos = spec.pos;
-					spec.name.name = "T_" + info.funcName + "___localname___" + name + "_" + pos;
-					info.renameClasses[name] = className(spec.name.name, info);
-					info.data.defs.push(typer.specs.Spec.typeSpec(spec, info));
+					if (spec.localName != null && spec.localName != "") {
+						spec.name.name = spec.localName;
+					} else {
+						spec.name.name = "T_" + info.funcName + "___localname___" + name + "_" + spec.pos;
+						info.renameClasses[name] = className(spec.name.name, info);
+					}
+					final def = typer.specs.Spec.typeSpec(spec, info);
+					if (def != null && !HaxeAst.alreadyExistsTypeDef(def, info))
+						info.data.defs.push(def);
 				case "ValueSpec": // typeValue
 					var spec:GoAst.ValueSpec = spec;
 					var type = spec.type.id != null ? typeExprType(spec.type, info) : null;

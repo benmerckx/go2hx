@@ -661,7 +661,12 @@ func parsePkgList(conn net.Conn, list []*packages.Package, excludes map[string]b
 
 			localExcludes := map[string]bool{}
 			checker := types.NewChecker(&conf, pkg.Fset, pkg.Types, pkg.TypesInfo)
-			pkgData := &PackageData{pkg.Fset, checker, make(map[uint32]map[string]interface{}), make(map[types.Type]uint32), 0, pkg.PkgPath}
+			pkgData := &PackageData{
+				fset: pkg.Fset, checker: checker, PkgPath: pkg.PkgPath,
+				hashMap:         make(map[uint32]map[string]interface{}),
+				typeMap:         make(map[types.Type]uint32),
+				localTypeParams: make(map[*types.TypeName][]*types.TypeParam),
+			}
 			//println("parseLocal:", pkg.PkgPath)
 			parseLocalPackage(pkg, pkgData, localExcludes, checker)
 			//println("parsePkg:", pkg.PkgPath)
@@ -732,6 +737,7 @@ func parsePkg(pkg *packages.Package, checker *types.Checker, pkgData *PackageDat
 	//pkg.EmbedFiles
 	// parsFeFile
 	if len(pkg.Syntax) > 0 {
+		pkgData.collectLocalTypeParams(pkg.Syntax[0])
 		data.Files = []fileType{parseFile(pkg.Syntax[0], name, pkgData)}
 		data.TypeList = make([]map[string]interface{}, len(pkgData.hashMap))
 		i := 0
@@ -1069,6 +1075,16 @@ func parseSpecList(list []ast.Spec, pkg *PackageData) []map[string]interface{} {
 				"comment": parseCommentGroup(obj.Comment),
 				"methods": methods,
 			}
+			if typeName, ok := object.(*types.TypeName); ok {
+				data[i]["localName"] = localTypeName(typeName)
+				if captured := pkg.localTypeParams[typeName]; len(captured) != 0 {
+					fields := make([]*ast.Field, 0, len(captured))
+					for _, param := range captured {
+						fields = append(fields, &ast.Field{Names: []*ast.Ident{ast.NewIdent(param.Obj().Name())}})
+					}
+					data[i]["params"] = parseFieldList(fields, pkg)
+				}
+			}
 		case *ast.ImportSpec:
 			name := ""
 			if obj.Name != nil {
@@ -1140,12 +1156,51 @@ func parseMethods(object types.Type, methodCache *typeutil.MethodSetCache, index
 }
 
 type PackageData struct {
-	fset         *token.FileSet
-	checker      *types.Checker
-	hashMap      map[uint32]map[string]interface{}
-	typeMap      map[types.Type]uint32
-	typeMapIndex uint32
-	PkgPath      string
+	fset            *token.FileSet
+	checker         *types.Checker
+	hashMap         map[uint32]map[string]interface{}
+	typeMap         map[types.Type]uint32
+	typeMapIndex    uint32
+	PkgPath         string
+	localTypeParams map[*types.TypeName][]*types.TypeParam
+}
+
+func (pkg *PackageData) collectLocalTypeParams(file *ast.File) {
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		obj, ok := pkg.checker.ObjectOf(fn.Name).(*types.Func)
+		if !ok {
+			continue
+		}
+		sig := obj.Type().(*types.Signature)
+		var params []*types.TypeParam
+		for _, list := range []*types.TypeParamList{sig.RecvTypeParams(), sig.TypeParams()} {
+			for i := 0; i < list.Len(); i++ {
+				params = append(params, list.At(i))
+			}
+		}
+		if len(params) == 0 {
+			continue
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			if spec, ok := node.(*ast.TypeSpec); ok {
+				if name, ok := pkg.checker.ObjectOf(spec.Name).(*types.TypeName); ok {
+					pkg.localTypeParams[name] = params
+				}
+			}
+			return true
+		})
+	}
+}
+
+func localTypeName(obj *types.TypeName) string {
+	if obj.Pkg() == nil || obj.Parent() == nil || obj.Parent() == obj.Pkg().Scope() || !obj.Pos().IsValid() {
+		return ""
+	}
+	return fmt.Sprintf("T_local_%d_%s", obj.Pos(), obj.Name())
 }
 
 // parse the type information of node into json data
@@ -1211,6 +1266,9 @@ func parseType(node interface{}, marked2 map[string]bool, pkg *PackageData) map[
 		named := node.(*types.Named)
 		isAlias := named.Obj().IsAlias()
 		path := named.String()
+		if local := localTypeName(named.Obj()); local != "" {
+			path = named.Obj().Pkg().Path() + "." + local
+		}
 		if isAlias { // alias is type X = Y, equivlant to a typedef
 			data["underlying"] = parseType(named.Underlying(), marked, pkg)
 			data["alias"] = true
@@ -1221,9 +1279,13 @@ func parseType(node interface{}, marked2 map[string]bool, pkg *PackageData) map[
 				data["underlying"] = parseType(named.Underlying(), marked, pkg)
 			}
 		}
-		params := make([]map[string]interface{}, named.TypeArgs().Len())
-		for i := 0; i < len(params); i++ {
+		captured := pkg.localTypeParams[named.Obj()]
+		params := make([]map[string]interface{}, named.TypeArgs().Len()+len(captured))
+		for i := 0; i < named.TypeArgs().Len(); i++ {
 			params[i] = parseType(named.TypeArgs().At(i), marked, pkg)
+		}
+		for i, param := range captured {
+			params[named.TypeArgs().Len()+i] = parseType(param, marked, pkg)
 		}
 		data["params"] = params
 		data["path"] = path
@@ -1530,6 +1592,9 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 				ident = fun
 			case *ast.SelectorExpr:
 				t := pkg.checker.TypeOf(fun.X)
+				if pointer, ok := t.(*types.Pointer); ok {
+					t = pointer.Elem()
+				}
 				switch t := t.(type) {
 				case *types.Named:
 					if t.TypeArgs() != nil {

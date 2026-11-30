@@ -306,6 +306,11 @@ function addLocalMethod(name:String, pos, meta:Metadata, doc, access:Array<Acces
 	};
 	var wrapperFieldExists = false;
 	if (wrapper != null) {
+		if (isPointerArg) {
+			if (field.meta == null)
+				field.meta = [];
+			field.meta.push({name: ":pointer", pos: pos});
+		}
 		for (wrapperField in wrapper.fields) {
 			if (field.name == wrapperField.name) {
 				wrapperFieldExists = true;
