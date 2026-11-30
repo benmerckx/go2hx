@@ -230,6 +230,22 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 		case "IndexExpr", "IndexListExpr": expr.fun.x;
 		default: expr.fun;
 	};
+	// unsafe.String(&b[i], n) and unsafe.Slice(&b[i], n): a pointer to an
+	// element does not know its slice here, so the slice is taken from b
+	if (callee.id == "SelectorExpr" && callee.sel.objPath == "unsafe" && (callee.sel.name == "String" || callee.sel.name == "Slice")
+		&& expr.args.length == 2 && expr.args[0].id == "UnaryExpr" && expr.args[0].op == GoAst.Token.AND && expr.args[0].x.id == "IndexExpr") {
+		final element:GoAst.IndexExpr = expr.args[0].x;
+		final source = typer.exprs.Expr.typeExpr(element.x, info);
+		final int = basic(int_kind);
+		final start = typer.exprs.Expr.explicitConversion(typeof(element.index, info, false), int,
+			typer.exprs.Expr.typeExpr(element.index, info), info);
+		final length = typer.exprs.Expr.explicitConversion(typeof(expr.args[1], info, false), int,
+			typer.exprs.Expr.typeExpr(expr.args[1], info), info);
+		final slice = macro $source.__slice__(($start : go.GoInt), ($start : go.GoInt) + ($length : go.GoInt));
+		if (callee.sel.name == "Slice")
+			return slice;
+		return macro($slice : go.GoString);
+	}
 	// TypeFor's type argument is gone at run time (Haxe erases it), so the
 	// call becomes the reflected type, as TypeOf has it for a value.
 	if (callee.id == "SelectorExpr" && callee.sel.objPath == "reflect" && callee.sel.name == "TypeFor" && expr.typeArgs?.length == 1) {
