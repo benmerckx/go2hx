@@ -18,6 +18,8 @@ typedef IntermediateFunctionType = {
 	?openInstances:Bool,
 	?instanceParams:Array<Bool>,
 	?specialize:Array<Int>,
+	?ambiguous:Bool,
+	?owners:Array<String>,
 	recvTypeParams:Array<GoType>,
 	results:GoAst.FieldList,
 	body:GoAst.BlockStmt,
@@ -96,25 +98,22 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 				access.push(AExtern);
 			}
 			// go over combination
+			final named = func.recvTypeParams.length == 0 && func.specialize != null;
+			final names = new Map<String, Bool>();
 			var count = 0;
 			for (comboList in combos) {
-				final funcs = typeGenericFunction(func, finalDoc, comboList, genericTypes, access, info, count++);
+				final implName = named ? func.name
+					+ specializationSuffix(func.specialize.map(index -> comboList[index]), info) : func.name + "__tp__" + count;
+				count++;
+				if (names.exists(implName))
+					continue;
+				names[implName] = true;
+				final funcs = typeGenericFunction(func, finalDoc, comboList, genericTypes, access, info, implName, named);
+				// Overloads that only differ by an unused type parameter can't coexist
 				for (f in funcs)
-					defs.push(f);
+					if (!(named && func.ambiguous == true && f.name == func.name))
+						defs.push(f);
 			}
-			if (func.recvTypeParams.length == 0 && func.specialize != null && combos.length > 1)
-				return [
-					for (i in 0...combos.length) {
-						final def = defs[i * 2];
-						def.name = func.name + specializationSuffix(func.specialize.map(index -> combos[i][index]), info);
-						switch def.kind {
-							case TDField(kind, access):
-								def.kind = TDField(kind, access.filter(a -> a != APrivate));
-							default:
-						}
-						def;
-					}
-				];
 			return defs;
 		}
 	}
@@ -154,8 +153,9 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 }
 
 function typeGenericFunction(func:IntermediateFunctionType, finalDoc, comboList:Array<GoType>, genericTypes:Array<GenericType>,
-		access:Null<Array<haxe.macro.Expr.Access>>, info:Info, count:Int):Array<TypeDefinition> {
+		access:Null<Array<haxe.macro.Expr.Access>>, info:Info, genericName:String, isPublic:Bool):Array<TypeDefinition> {
 	info.typeParamMap = [];
+	info.typeParamOwners = func.owners ?? [];
 	var hasGenericType = false;
 	var params:Array<TypeParamDecl> = [];
 	// go through the combos and map out what genericTypeName should turn into given GoType
@@ -168,6 +168,8 @@ function typeGenericFunction(func:IntermediateFunctionType, finalDoc, comboList:
 		final genericTypeName = genericTypes[i].name;
 		info.typeParamMap[genericTypeName] = t;
 	}
+	for (name => t in info.typeParamMap)
+		info.typeParamMap[name] = resolveTypeParams(t, info.typeParamMap);
 	final args = getArgs(func, info);
 	final meta = [];
 	final recvArg = getRecv(func, info, args, meta);
@@ -183,8 +185,8 @@ function typeGenericFunction(func:IntermediateFunctionType, finalDoc, comboList:
 	//final printer = new gen.Printer();
 	// Can not add type information to end of function because the function names will be too long
 	//final typeStr = args.map(arg -> io.Path.normalizePath(printer.printComplexType(arg.type))).join("_");
-	final genericName = func.name + "__tp__" + count;
 	info.typeParamMap = [];
+	info.typeParamOwners = [];
 	final defs:Array<TypeDefinition> = [];
 	var exists = false;
 	for (def in defs) {
@@ -205,7 +207,7 @@ function typeGenericFunction(func:IntermediateFunctionType, finalDoc, comboList:
 				params: params,
 				args: args,
 				expr: block,
-			}), noOverloadAccess(access)) 
+			}), isPublic ? access.filter(a -> a != AOverload && a != AInline && a != AExtern && a != APrivate) : noOverloadAccess(access))
 		});
 	final funcArgs = args.map(arg -> macro $i{arg.name});
 	if (funcArgs.length > 0 && typer.HaxeAst.isRestType(args[args.length - 1].type)) {
@@ -321,13 +323,6 @@ private function instanceTypes(func:IntermediateFunctionType, index:Int, info:In
 	return types;
 }
 
-function isMethodInterface(t:GoType):Bool {
-	return switch getUnderlying(t) {
-		case interfaceType(false, _): !t.match(named("comparable", _, _, _, _));
-		default: false;
-	}
-}
-
 function genericTypeName(t:GoType):String {
 	return switch t {
 		case named("T__", _, _, _, _.get() => [previouslyNamed(path)] | [previouslyNamed(path), _]):
@@ -377,6 +372,33 @@ function getGenericCombos(func:IntermediateFunctionType, info, genericTypes:Arra
 	if (genericTypes.length > 0)
 		recurse(0, []);
 	return combos;
+}
+
+// Specialized type parameters nested in another one's type, like E in
+// S ~[]*E, so a *E to a struct becomes a plain reference.
+private function resolveTypeParams(t:GoType, map:Map<String, GoType>):GoType {
+	return switch t {
+		case typeParam(name, _) if (map.exists(name) && !map[name].match(typeParam(_, _))):
+			map[name];
+		case pointerType(_.get() => elem):
+			final elem = resolveTypeParams(elem, map);
+			isRefValue(elem) ? refType({get: () -> elem}) : pointerType({get: () -> elem});
+		case sliceType(_.get() => elem):
+			final elem = resolveTypeParams(elem, map);
+			sliceType({get: () -> elem});
+		case arrayType(_.get() => elem, len):
+			final elem = resolveTypeParams(elem, map);
+			arrayType({get: () -> elem}, len);
+		case mapType(_.get() => key, _.get() => value):
+			final key = resolveTypeParams(key, map);
+			final value = resolveTypeParams(value, map);
+			mapType({get: () -> key}, {get: () -> value});
+		case chanType(dir, _.get() => elem):
+			final elem = resolveTypeParams(elem, map);
+			chanType(dir, {get: () -> elem});
+		default:
+			t;
+	}
 }
 
 // Calls to specializations that overloads can't tell apart use this suffix.
@@ -446,6 +468,8 @@ function typeFunctionAnalyze(decl:GoAst.FuncDecl, data:Info, restricted:Array<St
 		openInstances: decl.openInstances,
 		instanceParams: decl.instanceParams,
 		specialize: decl.specialize,
+		ambiguous: decl.ambiguous,
+		owners: decl.owners,
 		recvTypeParams: [],
 		results: decl.type.results,
 		body: decl.body,

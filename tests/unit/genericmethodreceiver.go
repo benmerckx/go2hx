@@ -17,6 +17,28 @@ type tag string
 
 func (t tag) Clone() tag { return t + "!" }
 
+type store[K comparable, V any] struct{ m map[K]V }
+
+func (s *store[K, V]) loadOrStore(key K, value V) (V, bool) {
+	if existing, ok := s.m[key]; ok {
+		return existing, true
+	}
+	s.m[key] = value
+	return value, false
+}
+
+type entry[K comparable, V cloneable[V]] struct {
+	s     *store[K, *entry[K, V]]
+	key   K
+	value V
+}
+
+func (e *entry[K, V]) change() bool {
+	got, loaded := e.s.loadOrStore(e.key, e)
+	got.value = got.value.Clone()
+	return loaded
+}
+
 type item struct{ n int }
 
 func (i *item) Clone() *item { return &item{i.n + 1} }
@@ -35,4 +57,7 @@ func main() {
 	println(original[0], b.value[0])
 	c := newBox(tag("x"))
 	c.change(func(t tag) { println(t) })
+	s := &store[string, *entry[string, tag]]{map[string]*entry[string, tag]{}}
+	e := &entry[string, tag]{s, "k", "v"}
+	println(e.change(), e.change(), e.value)
 }

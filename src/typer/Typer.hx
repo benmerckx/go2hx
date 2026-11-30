@@ -73,6 +73,8 @@ class Global {
 
 class Info {
 	public var typeParamMap:Map<String, GoType> = [];
+	// generics whose type parameters typeParamMap specializes
+	public var typeParamOwners:Array<String> = [];
 	public var blankCounter:Int = 0;
 	public var restricted:Array<String> = [];
 	public var thisName:String = "";
@@ -111,6 +113,7 @@ class Info {
 	public inline function copy() {
 		var info = new Info();
 		info.typeParamMap = typeParamMap;
+		info.typeParamOwners = typeParamOwners;
 		info.blankCounter = blankCounter;
 		info.returnTypes = returnTypes.copy();
 		info.returnComplexTypes = returnComplexTypes.copy();

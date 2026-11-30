@@ -1384,6 +1384,9 @@ func parseType(node interface{}, marked2 map[string]bool, pkg *PackageData) map[
 		s := node.(*types.TypeParam)
 		data["name"] = s.Obj().Name()
 		data["constraint"] = parseType(s.Constraint(), marked, pkg)
+		if owner, ok := typeParamOwners[s]; ok {
+			data["owner"] = owner.key
+		}
 	case "Union":
 		s := node.(*types.Union)
 		terms := make([]map[string]interface{}, s.Len())
@@ -1636,11 +1639,11 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 			data["typeArgs"] = typeArgs
 			if ident != nil {
 				if fn, ok := pkg.checker.Uses[ident].(*types.Func); ok {
-					if list := ambiguousParams(fn.Origin().Type().(*types.Signature)); list != nil {
+					if list := specializePositions(fn); list != nil {
 						data["specialize"] = list
 					}
-					if _, ok := instancesOf(fn); ok {
-						data["instanced"] = true
+					if set, ok := instancesOf(fn); ok {
+						data["instanced"] = specializedNames(fn, set)
 					}
 				}
 			}
@@ -1672,8 +1675,20 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 		data["pos"] = parsePos(node.Pos(), pkg.fset)
 		data["end"] = parsePos(node.End(), pkg.fset)
 		if fn, ok := pkg.checker.Defs[node.Name].(*types.Func); ok {
-			if list := ambiguousParams(fn.Type().(*types.Signature)); list != nil {
+			sig := fn.Type().(*types.Signature)
+			var owners []string
+			if sig.TypeParams() != nil {
+				owners = append(owners, typeParamOwners[sig.TypeParams().At(0)].key)
+			}
+			if sig.RecvTypeParams() != nil {
+				owners = append(owners, typeParamOwners[sig.RecvTypeParams().At(0)].key)
+			}
+			if owners != nil {
+				data["owners"] = owners
+			}
+			if list := specializePositions(fn); list != nil {
 				data["specialize"] = list
+				data["ambiguous"] = ambiguousParams(fn.Type().(*types.Signature)) != nil
 			}
 			if set, ok := instancesOf(fn); ok {
 				list := make([][]map[string]interface{}, len(set.args))
@@ -1715,8 +1730,12 @@ type pendingInstance struct {
 	args []types.Type
 }
 
+// The generic func or type declaring each type parameter, so a specialized
+// body only resolves its own parameters and not a callee's of the same name.
+var typeParamOwners = map[*types.TypeParam]paramOwner{}
+
 func collectInstances(list []*packages.Package) {
-	owners := map[*types.TypeParam]paramOwner{}
+	owners := typeParamOwners
 	var pending []pendingInstance
 	for _, pkg := range list {
 		if pkg.TypesInfo == nil {
@@ -1728,9 +1747,11 @@ func collectInstances(list []*packages.Package) {
 		for ident, inst := range pkg.TypesInfo.Instances {
 			var key string
 			var params *types.TypeParamList
+			var sig *types.Signature
 			switch obj := pkg.TypesInfo.Uses[ident].(type) {
 			case *types.Func:
-				params = obj.Origin().Type().(*types.Signature).TypeParams()
+				sig = obj.Origin().Type().(*types.Signature)
+				params = sig.TypeParams()
 				key = obj.Origin().FullName()
 			case *types.TypeName:
 				named, ok := obj.Type().(*types.Named)
@@ -1742,7 +1763,7 @@ func collectInstances(list []*packages.Package) {
 			default:
 				continue
 			}
-			constrained := methodConstrained(params)
+			constrained := specializedParams(params, sig)
 			if constrained == nil {
 				continue
 			}
@@ -1935,6 +1956,21 @@ func substitute(t types.Type, subs map[*types.TypeParam]types.Type) (types.Type,
 	return nil, false
 }
 
+func specializedNames(fn *types.Func, set *instanceSet) []string {
+	sig := fn.Origin().Type().(*types.Signature)
+	params := sig.TypeParams()
+	if sig.RecvTypeParams() != nil {
+		params = sig.RecvTypeParams()
+	}
+	var names []string
+	for i := 0; i < params.Len() && i < len(set.params); i++ {
+		if set.params[i] {
+			names = append(names, params.At(i).Obj().Name())
+		}
+	}
+	return names
+}
+
 func typeKey(named *types.Named) string {
 	obj := named.Origin().Obj()
 	if obj.Pkg() == nil {
@@ -1962,21 +1998,72 @@ func instancesOf(fn *types.Func) (*instanceSet, bool) {
 	return set, ok
 }
 
-func methodConstrained(params *types.TypeParamList) []bool {
+// Type parameters that are specialized per instance: those constrained by
+// methods, and those used behind a pointer, since a concrete *T is a plain
+// reference in Haxe while a generic one is a go.Pointer.
+func specializedParams(params *types.TypeParamList, sig *types.Signature) []bool {
 	if params == nil {
 		return nil
 	}
 	result := make([]bool, params.Len())
 	found := false
 	for i := range result {
-		iface, ok := params.At(i).Constraint().Underlying().(*types.Interface)
+		param := params.At(i)
+		iface, ok := param.Constraint().Underlying().(*types.Interface)
 		result[i] = ok && iface.IsMethodSet() && iface.NumMethods() > 0
+		if !result[i] && sig != nil {
+			seen := map[types.Type]bool{}
+			result[i] = pointsTo(sig.Params(), param, seen) || pointsTo(sig.Results(), param, seen)
+			for j := 0; j < params.Len() && !result[i]; j++ {
+				result[i] = pointsTo(params.At(j).Constraint().Underlying(), param, seen)
+			}
+		}
 		found = found || result[i]
 	}
 	if !found {
 		return nil
 	}
 	return result
+}
+
+func pointsTo(t types.Type, param *types.TypeParam, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch t := t.(type) {
+	case *types.Pointer:
+		return t.Elem() == param || pointsTo(t.Elem(), param, seen)
+	case *types.Slice:
+		return pointsTo(t.Elem(), param, seen)
+	case *types.Array:
+		return pointsTo(t.Elem(), param, seen)
+	case *types.Chan:
+		return pointsTo(t.Elem(), param, seen)
+	case *types.Map:
+		return pointsTo(t.Key(), param, seen) || pointsTo(t.Elem(), param, seen)
+	case *types.Tuple:
+		for i := 0; i < t.Len(); i++ {
+			if pointsTo(t.At(i).Type(), param, seen) {
+				return true
+			}
+		}
+	case *types.Signature:
+		return pointsTo(t.Params(), param, seen) || pointsTo(t.Results(), param, seen)
+	case *types.Interface:
+		for i := 0; i < t.NumEmbeddeds(); i++ {
+			if pointsTo(t.EmbeddedType(i), param, seen) {
+				return true
+			}
+		}
+	case *types.Union:
+		for i := 0; i < t.Len(); i++ {
+			if pointsTo(t.Term(i).Type(), param, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func containsArgs(list [][]types.Type, args []types.Type) bool {
@@ -2040,6 +2127,25 @@ func hasTypeParam(t types.Type, seen map[types.Type]bool) bool {
 // A type parameter that has several type set terms but does not appear in the
 // parameters cannot be told apart by Haxe overloads, so such calls target a
 // specialization by name instead.
+// Type parameter positions that name a specialization, so calls target it
+// directly instead of going through overload resolution.
+func specializePositions(fn *types.Func) []int {
+	sig := fn.Origin().Type().(*types.Signature)
+	if sig.RecvTypeParams() != nil {
+		return nil
+	}
+	list := ambiguousParams(sig)
+	if set, ok := instancesOf(fn); ok {
+		for i, specialized := range set.params {
+			if specialized && !slices.Contains(list, i) {
+				list = append(list, i)
+			}
+		}
+		slices.Sort(list)
+	}
+	return list
+}
+
 func ambiguousParams(sig *types.Signature) []int {
 	if sig.TypeParams() == nil || sig.RecvTypeParams() != nil {
 		return nil

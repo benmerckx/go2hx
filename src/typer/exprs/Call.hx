@@ -166,7 +166,7 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 								case EConst(CIdent("null")):
 									getVar(params[i - skip]);
 								default:
-									getOriginVar(fromType, params[i - skip], expr.instanced == true);
+									getOriginVar(fromType, params[i - skip], expr.instanced ?? []);
 							}
 							final oldToType = getVar(params[i - skip]);
 							if (!isAnyInterface(oldToType) && isAnyInterface(toType))
@@ -509,7 +509,14 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 private function specialize(fun:Expr, expr:GoAst.CallExpr, info:Info):Expr {
 	if (expr.specialize == null || expr.typeArgs == null)
 		return fun;
-	final suffix = typer.decls.Function.specializationSuffix(expr.specialize.map(i -> typeof(expr.typeArgs[i], info, false)), info);
+	final types = expr.specialize.map(i -> typeof(expr.typeArgs[i], info, false));
+	// Inside generic code that isn't specialized itself, overloads pick the target
+	if (Lambda.exists(types, t -> switch t {
+		case typeParam(name, _): !info.typeParamMap.exists(name);
+		default: false;
+	}))
+		return fun;
+	final suffix = typer.decls.Function.specializationSuffix(types, info);
 	function rename(e:Expr):Expr {
 		return switch e.expr {
 			case EConst(CIdent(name)): {expr: EConst(CIdent(name + suffix)), pos: e.pos};
@@ -600,15 +607,16 @@ private function exprToString(fromType:GoType, toType:GoType, expr:Expr, info:In
 	return expr;
 }
 
-private function getOriginVar(fromType:GoType, t:GoType, instanced:Bool = false):GoType {
+private function getOriginVar(fromType:GoType, t:GoType, ?instanced:Array<String>):GoType {
 	if (t == null)
 		return t;
 	switch t {
+		case _var(_, _.get() => instantiated, _.get() => typeParam(name, _)) if (instanced != null && instanced.contains(name)):
+			return instantiated;
 		case _var(_, _.get() => instantiated, _.get() => typeParam(_, params)):
 			if (params.length == 1) {
 				return switch params[0] {
 					case named("comparable", _, _, _, _): instantiated;
-					case constraint if (instanced && typer.decls.Function.isMethodInterface(constraint)): instantiated;
 					default: params[0];
 				};
 			}

@@ -252,7 +252,7 @@ typedef CallExpr = {
 	objType:ExprType,
 	typeArgs:Array<ExprType>,
 	?specialize:Array<Int>,
-	?instanced:Bool,
+	?instanced:Array<String>,
 	?originalCallbacks:Array<ExprType>,
 };
 
@@ -568,6 +568,8 @@ typedef FuncDecl = {
 	?openInstances:Bool,
 	?instanceParams:Array<Bool>,
 	?specialize:Array<Int>,
+	?ambiguous:Bool,
+	?owners:Array<String>,
 };
 
 typedef Object = {

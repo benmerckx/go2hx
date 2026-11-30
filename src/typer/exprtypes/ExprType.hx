@@ -65,7 +65,7 @@ function typeof(e:GoAst.Expr, info:Info, isNamed:Bool, paths:Array<String> = nul
 			typeof(info.global.hashMapTypes[e.hash], info, isNamed, paths.copy());
 		case "TypeParam":
 			var constraint = hashTypeToExprType(e.constraint, info);
-			if (info.typeParamMap.exists(e.name))
+			if (info.typeParamMap.exists(e.name) && (e.owner == null || info.typeParamOwners.contains(e.owner)))
 				return info.typeParamMap[e.name];
 			if (constraint != null && constraint.path == "comparable")
 				return typeParam(e.name, [named("comparable", [], invalidType, true, {get: () -> []})]);
