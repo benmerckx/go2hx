@@ -17,56 +17,25 @@ function sleep(_d) {
 
 function forceUSPacificForTesting() {}
 
+// Only the Go runtime reads this channel pointer; Timers doesn't need it.
+function _syncTimer(_c) {
+	return null;
+}
+
+function _newTimer(_when, _period, _f, _arg, _cp) {
+	final t = new go._internal.time.Time_timer.Timer(null, true);
+	final delay = (_when - go._internal.time.Time__runtimenano._runtimeNano()).toFloat() / 1000000;
+	go._internal.internal.Timers.start(t, delay, _period.toFloat() / 1000000, () -> _f(_arg, new go.GoUIntptr(0), (0 : go.GoInt64)));
+	return t;
+}
+
 function _stopTimer(_0) {
-	final t = _0;
-	if (t._pp != new go.GoUIntptr(0)) {
-		final timer:haxe.Timer = t._pp.toDynamic();
-		timer.stop();
-	}
-	final wasActive = t._status == 1;
-	t._status = 0;
-	return wasActive;
+	return go._internal.internal.Timers.stop(_0);
 }
 
-function _startTimer(_0) {
-	final t:Dynamic = _0;
-	t._status = 1;
-	var diff = (t._when - go._internal.time.Time__runtimenano._runtimeNano()) / (1000 * 1000);
-	if (diff > 1 << 31 - 1)
-		return;
-	if (diff < 0)
-		diff = 0;
-	final d = (diff : go.GoInt).toBasic() + 1;
-	final timer = new haxe.Timer(d);
-	timer.run = function() {
-		timer.stop();
-		t._status = 0;
-		if (t._period != (0 : go.GoInt64)) {
-			t._when += t._period;
-			go._internal.time.Time__starttimer._startTimer(t);
-		}
-		go.Go.routine(function() {
-			t._f(t._arg, new go.GoUIntptr(0));
-		});
-	};
-	t._pp = new go.GoUIntptr(timer);
-}
-
-function _resetTimer(_0, _1) {
-	final t = _0;
-	final when = _1;
-	final wasActive = t._status == 1;
-	return wasActive;
-}
-
-function _modTimer(_t:Dynamic, _when, _period, _f, _arg, _seq) {
-	go._internal.time.Time__stoptimer._stopTimer(_t);
-	_t._when = _when;
-	_t._period = _period;
-	_t._f = _f;
-	_t._arg = _arg;
-	_t._seq = _seq;
-	go._internal.time.Time__starttimer._startTimer(_t);
+function _resetTimer(_t, _when, _period) {
+	final delay = (_when - go._internal.time.Time__runtimenano._runtimeNano()).toFloat() / 1000000;
+	return go._internal.internal.Timers.reset(_t, delay, _period.toFloat() / 1000000);
 }
 
 function _runtimeNano() {
@@ -77,6 +46,10 @@ function _runtimeNano() {
 function _now() {
 	final n = go._internal.time.Time__runtimenano._runtimeNano();
 	return {_0: n / 1000000000, _1: n % 1000000000, _2: n};
+}
+
+function _runtimeNow() {
+	return go._internal.time.Time__now._now();
 }
 
 function _initLocal() {
