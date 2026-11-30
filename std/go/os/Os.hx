@@ -650,3 +650,16 @@ function userCacheDir() {
 function chtimes(_name, _atime, _mtime) {
 	return go._internal.errors.Errors_new_.new_("chtimes " + _name + ": not supported");
 }
+
+// The standard streams' descriptors; other files have none here (Go's
+// invalid descriptor, ^uintptr(0))
+@:recv(File)
+function fd(_f) {
+	if (_f == go._internal.os.Os_stdin.stdin)
+		return new go.GoUIntptr(0);
+	if (_f == go._internal.os.Os_stdout.stdout)
+		return new go.GoUIntptr(1);
+	if (_f == go._internal.os.Os_stderr.stderr)
+		return new go.GoUIntptr(2);
+	return new go.GoUIntptr(-1);
+}
