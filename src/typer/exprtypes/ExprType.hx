@@ -1143,7 +1143,7 @@ private function reflectMethod(method:MethodType, info:Info, paths:Array<String>
 	}
 	Compiler.mutex.release();
 	final shared = macro $i{'_internal.gotype.Gotype_${defName.toLowerCase()}.$defName'};
-	return macro new go._internal.internal.reflect.MethodType($name, {get: () -> $shared}, {get: () -> go._internal.internal.reflect.GoType.invalidType});
+	return macro new go._internal.internal.reflect.MethodType($name, {get: () -> $shared}, go._internal.internal.reflect.MethodType.noRecv);
 }
 
 function toReflectType(t:GoType, info:Info, paths:Array<String>, equalityBool:Bool):MacroExpr {
