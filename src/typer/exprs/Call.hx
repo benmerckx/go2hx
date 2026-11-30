@@ -494,9 +494,12 @@ private function getOriginVar(fromType:GoType, t:GoType):GoType {
 	if (t == null)
 		return t;
 	switch t {
-		case _var(_, _, _.get() => typeParam(_, params)):
+		case _var(_, _.get() => instantiated, _.get() => typeParam(_, params)):
 			if (params.length == 1) {
-				return params[0];
+				return switch params[0] {
+					case named("comparable", _, _, _, _): instantiated;
+					default: params[0];
+				};
 			}
 			var anyInterfaceIndex = -1;
 			for (i in 0...params.length) {

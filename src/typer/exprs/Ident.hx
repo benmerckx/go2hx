@@ -78,7 +78,7 @@ function nameIdent(name:String, rename:Bool, overwrite:Bool, info:Info, unique:B
 		if (!info.data.isMain || !isPackLocal(pack, info)) {
 			final filePath = pack.pop();
 			pack.push(filePath);
-			pack.push(title(filePath) + "_" + name.toLowerCase());
+			pack.push(importClassName(filePath) + "_" + name.toLowerCase());
 			pack.push(name);
 			// name = path + "." + filePath + "_" + name + "." + name;
 			name = pack.join(".");

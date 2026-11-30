@@ -257,10 +257,15 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 	}
 	for (genericType in genericTypes) {
 		for (i in 0...genericType.types.length) {
-			if (isAnyInterface(genericType.types[i])) {
-				//genericType.types.push(named("T__", [], refType({get: () -> invalidType}), true, {get: () -> [previouslyNamed(genericType.name)]}));
-				//genericTypes.remove(genericType);
-				genericType.types[i] = named("T__", [], refType({get: () -> invalidType}), true, {get: () -> [previouslyNamed(genericType.name)]});
+			final constraint = genericType.types[i];
+			switch constraint {
+				case named("comparable", _, _, _, _):
+					genericType.types[i] = named("T__", [], refType({get: () -> invalidType}), true,
+						{get: () -> [previouslyNamed(genericType.name), constraint]});
+				default:
+					if (isAnyInterface(constraint))
+						genericType.types[i] = named("T__", [], refType({get: () -> invalidType}), true,
+							{get: () -> [previouslyNamed(genericType.name)]});
 			}
 		}
 	}
@@ -269,7 +274,7 @@ function getGenericTypes(func:IntermediateFunctionType, info):Array<GenericType>
 
 function genericTypeName(t:GoType):String {
 	return switch t {
-		case named("T__", _, _, _, _.get() => [previouslyNamed(path)]):
+		case named("T__", _, _, _, _.get() => [previouslyNamed(path)] | [previouslyNamed(path), _]):
 			path;
 		default:
 			"";

@@ -133,9 +133,8 @@ function namedTypePath(path:String, info:Info):TypePath { // other parseTypePath
 	}
 	// for split deps
 	if (!info.data.isMain || !isPackLocal(pack, info)) {
-		pack.push(title(pkg));
-		final last = pack.pop();
-		pack.push(last + "_" + cl.toLowerCase());
+		final module = importClassName(pack[pack.length - 1]);
+		pack.push(module + "_" + cl.toLowerCase());
 	}
 	return {pack: pack, name: cl};
 }

@@ -432,6 +432,13 @@ function implicitConversion(e:Expr, ct:ComplexType, fromType:GoType, toType:GoTy
 function translateEquals(x:Expr, y:Expr, typeX:GoType, typeY:GoType, op:Binop, info:Info):MacroExpr {
 	if (typeX == null || typeY == null)
 		return toExpr(EBinop(op, x, y));
+	switch getVar(typeX) {
+		case named("T__", _, _, _, _.get() => [_, named("comparable", _, _, _, _)]):
+			return op == OpEq
+				? macro go.Comparable.equals(cast $x, $y)
+				: macro go.Comparable.notEquals(cast $x, $y);
+		default:
+	}
 	var nilExpr:Expr = null;
 	var nilType:GoType = null;
 	switch x.expr {
