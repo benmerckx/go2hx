@@ -333,7 +333,7 @@ class GoStringMap<T> extends BalancedTree<GoString, T> {
 			else
 				node = node.right;
 		}
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 	override function set(key:GoString, value:T) {
 		super.set(key.__copy__(), value);
@@ -362,7 +362,7 @@ class GoInt64Map<T> extends BalancedTree<GoInt64, T> {
 			else
 				node = node.right;
 		}
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }
 @:dox(hide)
@@ -390,7 +390,7 @@ class GoUInt64Map<T> extends BalancedTree<GoUInt64, T> {
 			else
 				node = node.right;
 		}
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }*/
 @:dox(hide)
@@ -430,7 +430,7 @@ class GoFloat64Map<T> implements haxe.Constraints.IMap<GoFloat64, T>  {
 			else
 				node = node.right;
 		}
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 
 	public function remove(key)
@@ -531,12 +531,28 @@ typedef GoComplex64Map<T> = GoComplex128Map<T>;
 class GoRefMap<K, V> extends CompareMap<K, V> {
 	public var __defaultValue__:Void->V;
 	override function compare(k1:K, k2:K):Bool {
-		return k1 == k2;
+		return k1 == k2 || sameKey(k1, k2);
+	}
+
+	// (generic code makes this map for any key type: values, not references)
+	static function sameKey(a:Dynamic, b:Dynamic):Bool {
+		if (a == null || b == null)
+			return false;
+		if (Std.isOfType(a, go.GoString.GoStringData) && Std.isOfType(b, go.GoString.GoStringData))
+			return (a : GoString) == (b : GoString);
+		if (Std.isOfType(a, go.AnyInterface.AnyInterfaceData) && Std.isOfType(b, go.AnyInterface.AnyInterfaceData))
+			return (a : AnyInterface) == (b : AnyInterface);
+		if (std.Type.getClass(a) != null && std.Type.getClass(a) == std.Type.getClass(b)) {
+			final x:Null<AnyInterface> = try a.__underlying__() catch (_) null;
+			final y:Null<AnyInterface> = try b.__underlying__() catch (_) null;
+			return x != null && y != null && x == y;
+		}
+		return false;
 	}
 	override function get(key:K):V {
 		if (exists(key))
 			return super.get(key);
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }
 @:dox(hide)
@@ -548,7 +564,7 @@ class GoPointerMap<K, V> extends CompareMap<Pointer<K>, V> {
 	override function get(key:Pointer<K>):V {
 		if (exists(key))
 			return super.get(key);
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }
 @:dox(hide)
@@ -560,7 +576,7 @@ class GoChanMap<K, V> extends CompareMap<Chan<K>, V> {
 	override function get(key:Chan<K>):V {
 		if (exists(key))
 			return super.get(key);
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }
 @:dox(hide)
@@ -586,7 +602,7 @@ class GoUIntptrMap<T> extends BalancedTree<GoUIntptr, T> {
 			else
 				node = node.right;
 		}
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }
 @:dox(hide)
@@ -612,7 +628,7 @@ class GoComplex128Map<T> extends BalancedTree<GoComplex128, T> {
 			else
 				node = node.right;
 		}
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }
 @:dox(hide)
@@ -624,7 +640,7 @@ class GoBoolMap<T> extends CompareMap<Bool, T> {
 	override function get(key:Bool):T {
 		if (exists(key))
 			return super.get(key);
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 }
 @:dox(hide)
@@ -654,7 +670,7 @@ class GoObjectMap<K, V> extends GoAnyInterfaceMap<V> {
 				return _values[i];
 			}
 		}
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 
 	override function remove(key:Dynamic):Bool {
@@ -798,7 +814,7 @@ class GoAnyInterfaceMap<V> extends CompareMap<AnyInterface, V> {
 		}
 		if (exists(key))
 			return super.get(key);
-		return __defaultValue__();
+		return __defaultValue__ == null ? null : __defaultValue__(); // (no default: a map made in generic code)
 	}
 	
 	override function keysLoop(keys:Array<Dynamic>, acc:Array<Dynamic>) {

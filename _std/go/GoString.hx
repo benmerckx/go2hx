@@ -3,7 +3,7 @@ package go;
 import haxe.io.Bytes;
 
 
-private class GoStringData {
+@:noCompletion class GoStringData {
 	public var bytes:Bytes;
 	public var low:Int = 0;
 	public var high:Int = 0;
