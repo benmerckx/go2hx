@@ -337,6 +337,16 @@ function implicitConversion(e:Expr, ct:ComplexType, fromType:GoType, toType:GoTy
 			default:
 		}
 	}
+	if (isPointer(fromType) && isUnsafePointer(toType)) {
+		// An unsafe conversion preserves the address of the interface slot.
+		// Treating a pointer to an interface as an interface loses that slot.
+		final pointer = toAnyInterface(e, fromType, info);
+		return macro ($pointer : $ct);
+	}
+	if (isUnsafePointer(fromType) && isPointer(toType)) {
+		final targetType = toReflectType(toType, info, [], false);
+		return macro ($e.__convert__($targetType) : $ct);
+	}
 	if (isInterface(pointerUnwrap(fromType)) && !isInterface(pointerUnwrap(toType))) {
 		if (isPointer(fromType) && !isPointer(toType)) {
 			switch ct {

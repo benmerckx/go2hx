@@ -22,6 +22,12 @@ abstract UnsafePointer(go.AnyInterface) from go.AnyInterface to go.AnyInterface 
 		toType = f(toType);
 		if (fromType.equals(toType))
 			return this.value;
+		switch [fromType, toType] {
+			case [pointerType(_.get() => interfaceType(true, _)), pointerType(_.get() => interfaceType(true, _))]:
+				// Identical empty interfaces can have separately generated type refs.
+				return this.value;
+			default:
+		}
 		// to
 		switch toType {
 			case basic(uintptr_kind):
