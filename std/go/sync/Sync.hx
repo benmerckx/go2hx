@@ -255,6 +255,52 @@ function do_(_o, _f) {
 	_f();
 }
 
+// OnceFunc, OnceValue and OnceValues: f runs on the first call; a panic of
+// f panics again on every call, as Go's do
+function onceFunc(_f) {
+	var done = false, failure:haxe.Exception = null;
+	return () -> {
+		if (!done) {
+			done = true;
+			try _f() catch (e:haxe.Exception) {
+				failure = e;
+			}
+		}
+		if (failure != null)
+			throw failure;
+	};
+}
+
+function onceValue(_f) {
+	var done = false, failure:haxe.Exception = null, result = null;
+	return () -> {
+		if (!done) {
+			done = true;
+			try result = _f() catch (e:haxe.Exception) {
+				failure = e;
+			}
+		}
+		if (failure != null)
+			throw failure;
+		return result;
+	};
+}
+
+function onceValues(_f) {
+	var done = false, failure:haxe.Exception = null, result = null;
+	return () -> {
+		if (!done) {
+			done = true;
+			try result = _f() catch (e:haxe.Exception) {
+				failure = e;
+			}
+		}
+		if (failure != null)
+			throw failure;
+		return result;
+	};
+}
+
 function newCond(_l) {
 	return {l: _l};
 }
