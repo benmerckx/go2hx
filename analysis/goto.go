@@ -113,6 +113,30 @@ func (fs *funcScope) markJumpBlock(stmt *ast.BlockStmt, scopeIndex int, indepede
 }
 
 // Preserve labeled branches when a range is lowered into a for loop.
+// Range over an integer (Go 1.22) counts from zero, evaluating the limit once.
+func (fs *funcScope) rangeInt(stmt *ast.RangeStmt, t *types.Basic, scopeIndex int) []ast.Stmt {
+	name := t.Name()
+	if t.Info()&types.IsUntyped != 0 {
+		name = "int"
+	}
+	ident := ast.NewIdent("iterator_" + fmt.Sprint(stmt.Range))
+	ident.Obj = ast.NewObj(ast.Var, ident.Name)
+	ident.NamePos = stmt.Range
+	fs.tempVars[ident.Obj] = tempVarData{Ident: ident, Type: ast.NewIdent(name), Value: createPos(0)}
+	limit := ast.NewIdent("limit_" + fmt.Sprint(stmt.Range))
+	limit.Obj = ast.NewObj(ast.Var, limit.Name)
+	fs.tempVars[limit.Obj] = tempVarData{Ident: limit, Type: ast.NewIdent(name), Value: createPos(0)}
+	init := &ast.AssignStmt{Lhs: []ast.Expr{ident}, Tok: token.ASSIGN, TokPos: stmt.TokPos, Rhs: []ast.Expr{createPos(token.Pos(0))}}
+	forStmt := &ast.ForStmt{For: stmt.Body.Rbrace, Init: init, Body: stmt.Body, Cond: &ast.BinaryExpr{X: ident, Op: token.LSS, Y: limit}, Post: &ast.IncDecStmt{X: ident, Tok: token.INC}}
+	fs.replaceRangeLabel(stmt, forStmt)
+	if stmt.Key != nil {
+		forStmt.Body.List = append([]ast.Stmt{defineExpr(stmt.Key, ident)}, forStmt.Body.List...)
+	}
+	cond := &ast.BinaryExpr{X: createPos(token.Pos(0)), Op: token.LSS, Y: limit}
+	ifStmt := &ast.IfStmt{Cond: cond, Body: &ast.BlockStmt{List: []ast.Stmt{forStmt}, Lbrace: stmt.Body.Rbrace - 1}, If: stmt.X.Pos()}
+	return append([]ast.Stmt{assign(limit, fs.changeVars(stmt.X))}, fs.markJumps(ifStmt, scopeIndex)...)
+}
+
 func (fs *funcScope) replaceRangeLabel(stmt *ast.RangeStmt, loop *ast.ForStmt) {
 	if label, ok := fs.loopLabelMap[stmt.Pos()]; ok {
 		fs.loopLabelMap[loop.Pos()] = label
@@ -479,7 +503,9 @@ func (fs *funcScope) markJumps(stmt ast.Stmt, scopeIndex int) []ast.Stmt {
 	case *ast.RangeStmt:
 		switch t := fs.checker.TypeOf(stmt.X).Underlying().(type) {
 		case *types.Basic:
-			_ = t
+			if t.Info()&types.IsInteger != 0 {
+				return fs.rangeInt(stmt, t, scopeIndex)
+			}
 			ident := ast.NewIdent("iterator_" + fmt.Sprint(stmt.Range))
 			ident.Obj = ast.NewObj(ast.Var, ident.Name)
 			ident.NamePos = stmt.Range

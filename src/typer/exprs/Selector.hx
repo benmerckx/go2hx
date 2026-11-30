@@ -17,6 +17,12 @@ function typeSelectorExpr(expr:GoAst.SelectorExpr, info:Info):MacroExpr { // EFi
 	}
 	var selName = typer.exprs.Ident.nameIdent(expr.sel.name, false, false, info, false, true);
 	var x = typer.exprs.Expr.typeExpr(expr.x, info);
+	// Parens were stripped above, but Haxe binds the field tighter than the
+	// operator, and the operator result drops the named type its methods need.
+	if (expr.x.id == "UnaryExpr" || expr.x.id == "BinaryExpr") {
+		final ct = toComplexType(typeof(expr.x, info, false), info);
+		x = macro($x : $ct);
+	}
 	// if ident is type
 	if (kind == GoAst.ObjKind.typ) {
 		if (expr.x.id == "StarExpr")

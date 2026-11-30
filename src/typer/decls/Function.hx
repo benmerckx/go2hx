@@ -740,10 +740,30 @@ private function getBlock(info, func:IntermediateFunctionType, args, recvArg:Rec
 		if (cond != null) {
 			block = getSkipTestBlock(cond, block, func, info);
 		}
+		unreachableEnd(func, block);
 		macro $block;
 	}
 
 	return argsTranslate(args, block, func.params, info, recvArg, patch != null);
+}
+
+// Go accepts a switch, select or loop where every path returns as the final
+// statement; Haxe's flow analysis can't see through the lowered form.
+private function unreachableEnd(func:IntermediateFunctionType, block:Expr) {
+	if (func.results == null || func.results.list.length == 0 || func.body?.list == null)
+		return;
+	final last = func.body.list[func.body.list.length - 1];
+	if (last == null || !["SwitchStmt", "TypeSwitchStmt", "SelectStmt", "ForStmt", "LabeledStmt"].contains(last.id))
+		return;
+	switch block.expr {
+		case EBlock(exprs):
+			switch exprs[exprs.length - 1]?.expr {
+				case EReturn(_), EThrow(_):
+				default:
+					exprs.push(macro throw "unreachable");
+			}
+		default:
+	}
 }
 
 function hasPatchFunction(func):Bool {
