@@ -91,8 +91,9 @@ overload extern inline function open(_dir:go.GoString, _name:go.GoString) {
 final args = go._internal.os.Os__runtime_args._runtime_args();
 
 function environ_() {
-	final slice = new go.Slice<go.GoString>(0, 0);
-	return slice;
+	final env = std.Sys.environment();
+	final list = [for (key => value in env) (key + "=" + value : go.GoString)];
+	return new go.Slice<go.GoString>(list.length, list.length, ...list);
 }
 
 function lstat(_name:go.GoString) {
@@ -433,6 +434,21 @@ function close(_f) {
 
 function getenv(_key) {
 	return std.Sys.getEnv(_key) ?? "";
+}
+
+function lookupEnv(_key) {
+	final value = std.Sys.getEnv(_key);
+	return {_0: (value ?? "" : go.GoString), _1: value != null};
+}
+
+function setenv(_key, _value) {
+	std.Sys.putEnv(_key, _value);
+	return null;
+}
+
+function unsetenv(_key) {
+	std.Sys.putEnv(_key, null);
+	return null;
 }
 
 function getwd() {
