@@ -243,6 +243,26 @@ function explicitConversion(fromType:GoType, toType:GoType, expr:Expr, info:Info
 // A generic **T stores *T as a Pointer, while a concrete *struct is already
 // a reference. Read and write through the caller's slot in both representations.
 private function adaptReferenceSlot(expr:Expr, elem:GoType, info:Info):Expr {
+	final pointer = referencePointer(macro __slot.value, elem, info);
+	if (pointer == null)
+		return null;
+	final pointerType = toComplexType(GoType.pointerType({get: () -> elem}), info);
+	return macro {
+		final __slot = $expr;
+		if (__slot == null) {
+			null;
+		} else {
+			new go.Pointer(function():$pointerType {
+				return $pointer;
+			}, function(__value:$pointerType) {
+				__slot.value = __value == null ? null : __value.value;
+				return __value;
+			});
+		}
+	};
+}
+
+function referencePointer(expr:Expr, elem:GoType, info:Info):Expr {
 	final copy = switch getUnderlying(elem) {
 		case structType(fields):
 			final writes = fields.map(field -> {
@@ -256,23 +276,12 @@ private function adaptReferenceSlot(expr:Expr, elem:GoType, info:Info):Expr {
 			return null;
 	};
 	final elementType = toComplexType(elem, info);
-	final pointerType = toComplexType(GoType.pointerType({get: () -> elem}), info);
 	return macro {
-		final __slot = $expr;
-		if (__slot == null) {
-			null;
-		} else {
-			new go.Pointer(function():$pointerType {
-				final __ref = __slot.value;
-				return __ref == null ? null : new go.Pointer(() -> __ref, function(__value:$elementType) {
-					$copy;
-					return __value;
-				}, false, null, __ref);
-			}, function(__value:$pointerType) {
-				__slot.value = __value == null ? null : __value.value;
-				return __value;
-			});
-		}
+		final __ref = $expr;
+		__ref == null ? null : new go.Pointer(() -> __ref, function(__value:$elementType) {
+			$copy;
+			return __value;
+		}, false, null, __ref);
 	};
 }
 

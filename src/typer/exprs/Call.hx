@@ -61,6 +61,29 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 					});
 			}
 		}
+		if (expr.originalCallbacks != null) {
+			final resultType = typeof(expr, info, false);
+			final results = switch resultType {
+				case tuple(_, _): getReturnTupleType(resultType);
+				default: [resultType];
+			};
+			var converted = false;
+			final fields:Array<ObjectField> = [
+				for (i in 0...results.length) {
+					final field = "_" + i;
+					final value = results.length == 1 ? macro __callResult : macro __callResult.$field;
+					final original = typeof(expr.originalCallbacks[i], info, false);
+					final adapted = adaptGenericCallback(value, results[i], original, false, info);
+					if (adapted != null)
+						converted = true;
+					{field: field, expr: adapted ?? value};
+				}
+			];
+			if (converted) {
+				final value = fields.length == 1 ? fields[0].expr : toExpr(EObjectDecl(fields));
+				e = macro { final __callResult = $e; $value; };
+			}
+		}
 		if (forceType) {
 			final t = typeof(expr, info, false);
 			if (t == invalidType)
@@ -171,7 +194,8 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 									default:
 								}
 							}
-							args[i] = typer.exprs.Expr.explicitConversion(fromType, toType, args[i], info);
+							final adapted = adaptGenericCallback(args[i], fromType, toType, true, info);
+							args[i] = adapted ?? typer.exprs.Expr.explicitConversion(fromType, toType, args[i], info);
 							final arg = exprArgs[i - skip];
 							final typeArgs = switch arg?.id {
 								case "Ident": arg.typeArgs;
@@ -228,7 +252,7 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 					final fun = typer.exprs.Expr.typeExpr(expr.fun.x, info);
 					genArgs(true);
 					final call = macro $fun($a{args});
-					return isRef(typeof(expr, info, false)) ? returnExpr(call) : call;
+					return expr.originalCallbacks != null || isRef(typeof(expr, info, false)) ? returnExpr(call) : call;
 				default:
 			}
 		case "ArrayType":
@@ -480,6 +504,57 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 	}
 	e = macro $e($a{args});
 	return returnExpr(e);
+}
+
+private function adaptGenericCallback(value:Expr, concrete:GoType, origin:GoType, toGeneric:Bool, info:Info):Expr {
+	final originalSignature = getSignature(origin);
+	final concreteSignature = getSignature(concrete);
+	if (originalSignature == null || concreteSignature == null)
+		return null;
+
+	function project(actual:GoType, formal:GoType):GoType {
+		actual = getVar(actual);
+		return isRef(actual) && isPointer(getVar(formal)) ? pointerType({get: () -> getElem(actual)}) : actual;
+	}
+
+	function convert(value:Expr, from:GoType, to:GoType):Expr {
+		if (isPointer(from) && isRef(to))
+			return macro $value == null ? null : $value.value;
+		if (isRef(from) && isPointer(to))
+			return typer.exprs.Expr.referencePointer(value, getElem(from), info) ?? value;
+		return value;
+	}
+
+	return switch [concreteSignature, originalSignature] {
+		case [signature(false, _.get() => params, _.get() => results, _, _),
+			signature(false, _.get() => originals, _.get() => originalResults, _, _)]
+			if (params.length == originals.length && results.length == originalResults.length && results.length <= 1):
+			final generic = [for (i in 0...params.length) project(params[i], originals[i])];
+			final specific = params.map(getVar);
+			final ret = getVar(results[0]);
+			final genericRet = results.length == 1 ? project(ret, originalResults[0]) : null;
+			if (!Lambda.exists([for (i in 0...params.length) i], i -> generic[i] != specific[i]) && genericRet == ret)
+				return null;
+			final accepted = toGeneric ? generic : specific;
+			final forwarded = toGeneric ? specific : generic;
+			final args:Array<FunctionArg> = [
+				for (i in 0...accepted.length) {name: "__callbackArg" + i, type: toComplexType(accepted[i], info)}
+			];
+			final expressions = [
+				for (i in 0...args.length) convert(macro $i{args[i].name}, accepted[i], forwarded[i])
+			];
+			final call = macro __callback($a{expressions});
+			final body = if (ret == null) {
+				call;
+			} else {
+				final result = convert(macro __callbackResult, toGeneric ? ret : genericRet, toGeneric ? genericRet : ret);
+				macro { final __callbackResult = $call; return $result; };
+			};
+			final callback = toExpr(EFunction(FAnonymous, {args: args, expr: body}));
+			macro { final __callback = $value; __callback == null ? null : $callback; };
+		default:
+			null;
+	}
 }
 
 private function exprToString(fromType:GoType, toType:GoType, expr:Expr, info:Info):MacroExpr {

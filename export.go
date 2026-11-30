@@ -1634,6 +1634,25 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 		if len(typeArgs) > 0 {
 			data["typeArgs"] = typeArgs
 		}
+		if t := pkg.checker.TypeOf(node.Fun); t != nil {
+			if signature, ok := t.Underlying().(*types.Signature); ok {
+				results := signature.Results()
+				var callbacks []map[string]interface{}
+				for i := 0; i < results.Len(); i++ {
+					result := results.At(i)
+					if _, ok := result.Type().Underlying().(*types.Signature); !ok || types.Identical(result.Type(), result.Origin().Type()) {
+						continue
+					}
+					if callbacks == nil {
+						callbacks = make([]map[string]interface{}, results.Len())
+					}
+					callbacks[i] = parseType(result.Origin().Type(), map[string]bool{}, pkg)
+				}
+				if callbacks != nil {
+					data["originalCallbacks"] = callbacks
+				}
+			}
+		}
 		data["type"] = parseType(pkg.checker.TypeOf(node), map[string]bool{}, pkg)
 	case *ast.StarExpr, *ast.BinaryExpr, *ast.SliceExpr, *ast.ParenExpr:
 		data["type"] = parseType(pkg.checker.TypeOf(node.(ast.Expr)), map[string]bool{}, pkg)
