@@ -507,9 +507,9 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 }
 
 private function specialize(fun:Expr, expr:GoAst.CallExpr, info:Info):Expr {
-	if (expr.specialize != true || expr.typeArgs == null)
+	if (expr.specialize == null || expr.typeArgs == null)
 		return fun;
-	final suffix = typer.decls.Function.specializationSuffix(expr.typeArgs.map(t -> typeof(t, info, false)), info);
+	final suffix = typer.decls.Function.specializationSuffix(expr.specialize.map(i -> typeof(expr.typeArgs[i], info, false)), info);
 	function rename(e:Expr):Expr {
 		return switch e.expr {
 			case EConst(CIdent(name)): {expr: EConst(CIdent(name + suffix)), pos: e.pos};

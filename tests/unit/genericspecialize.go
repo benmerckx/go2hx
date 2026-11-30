@@ -1,6 +1,9 @@
 package main
 
-import "unsafe"
+import (
+	"slices"
+	"unsafe"
+)
 
 type pattern string
 
@@ -18,4 +21,7 @@ func main() {
 	println(size[float32](2), size[float64](2))
 	defer println(size[float64](1))
 	println(join("a", "b"), string(join(pattern("c"), pattern("d"))))
+	list := []int{3, 1, 2}
+	slices.Sort(list)
+	println(list[0], list[1], list[2])
 }

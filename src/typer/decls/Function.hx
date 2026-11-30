@@ -17,6 +17,7 @@ typedef IntermediateFunctionType = {
 	?instances:Array<Array<GoAst.ExprType>>,
 	?openInstances:Bool,
 	?instanceParams:Array<Bool>,
+	?specialize:Array<Int>,
 	recvTypeParams:Array<GoType>,
 	results:GoAst.FieldList,
 	body:GoAst.BlockStmt,
@@ -101,11 +102,11 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 				for (f in funcs)
 					defs.push(f);
 			}
-			if (func.recvTypeParams.length == 0 && hasDuplicateOverloads(defs, func.name))
+			if (func.recvTypeParams.length == 0 && func.specialize != null && combos.length > 1)
 				return [
 					for (i in 0...combos.length) {
 						final def = defs[i * 2];
-						def.name = func.name + specializationSuffix(combos[i], info);
+						def.name = func.name + specializationSuffix(func.specialize.map(index -> combos[i][index]), info);
 						switch def.kind {
 							case TDField(kind, access):
 								def.kind = TDField(kind, access.filter(a -> a != APrivate));
@@ -378,24 +379,6 @@ function getGenericCombos(func:IntermediateFunctionType, info, genericTypes:Arra
 	return combos;
 }
 
-private function hasDuplicateOverloads(defs:Array<TypeDefinition>, name:String):Bool {
-	final printer = new haxe.macro.Printer();
-	final seen = new Map<String, Bool>();
-	for (def in defs) {
-		if (def.name != name)
-			continue;
-		switch def.kind {
-			case TDField(FFun(f), _):
-				final key = f.args.map(arg -> printer.printComplexType(arg.type)).join(",");
-				if (seen.exists(key))
-					return true;
-				seen[key] = true;
-			default:
-		}
-	}
-	return false;
-}
-
 // Calls to specializations that overloads can't tell apart use this suffix.
 function specializationSuffix(types:Array<GoType>, info:Info):String {
 	final printer = new haxe.macro.Printer();
@@ -462,6 +445,7 @@ function typeFunctionAnalyze(decl:GoAst.FuncDecl, data:Info, restricted:Array<St
 		instances: decl.instances,
 		openInstances: decl.openInstances,
 		instanceParams: decl.instanceParams,
+		specialize: decl.specialize,
 		recvTypeParams: [],
 		results: decl.type.results,
 		body: decl.body,

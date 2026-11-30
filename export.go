@@ -1636,8 +1636,8 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 			data["typeArgs"] = typeArgs
 			if ident != nil {
 				if fn, ok := pkg.checker.Uses[ident].(*types.Func); ok {
-					if ambiguousGeneric(fn.Origin().Type().(*types.Signature)) {
-						data["specialize"] = true
+					if list := ambiguousParams(fn.Origin().Type().(*types.Signature)); list != nil {
+						data["specialize"] = list
 					}
 					if _, ok := instancesOf(fn); ok {
 						data["instanced"] = true
@@ -1672,6 +1672,9 @@ func parseData(node interface{}, pkg *PackageData) map[string]interface{} {
 		data["pos"] = parsePos(node.Pos(), pkg.fset)
 		data["end"] = parsePos(node.End(), pkg.fset)
 		if fn, ok := pkg.checker.Defs[node.Name].(*types.Func); ok {
+			if list := ambiguousParams(fn.Type().(*types.Signature)); list != nil {
+				data["specialize"] = list
+			}
 			if set, ok := instancesOf(fn); ok {
 				list := make([][]map[string]interface{}, len(set.args))
 				for i, args := range set.args {
@@ -2037,17 +2040,18 @@ func hasTypeParam(t types.Type, seen map[types.Type]bool) bool {
 // A type parameter that has several type set terms but does not appear in the
 // parameters cannot be told apart by Haxe overloads, so such calls target a
 // specialization by name instead.
-func ambiguousGeneric(sig *types.Signature) bool {
+func ambiguousParams(sig *types.Signature) []int {
 	if sig.TypeParams() == nil || sig.RecvTypeParams() != nil {
-		return false
+		return nil
 	}
+	var list []int
 	for i := 0; i < sig.TypeParams().Len(); i++ {
 		param := sig.TypeParams().At(i)
 		if typeSetSize(param) > 1 && !mentions(sig.Params(), param, map[types.Type]bool{}) {
-			return true
+			list = append(list, i)
 		}
 	}
-	return false
+	return list
 }
 
 func typeSetSize(param *types.TypeParam) int {
@@ -2070,7 +2074,20 @@ func mentions(t types.Type, param *types.TypeParam, seen map[types.Type]bool) bo
 	seen[t] = true
 	switch t := t.(type) {
 	case *types.TypeParam:
-		return t == param
+		// S ~[]E mentions E through the constraint of S
+		return t == param || mentions(t.Constraint().Underlying(), param, seen)
+	case *types.Interface:
+		for i := 0; i < t.NumEmbeddeds(); i++ {
+			if mentions(t.EmbeddedType(i), param, seen) {
+				return true
+			}
+		}
+	case *types.Union:
+		for i := 0; i < t.Len(); i++ {
+			if mentions(t.Term(i).Type(), param, seen) {
+				return true
+			}
+		}
 	case *types.Pointer:
 		return mentions(t.Elem(), param, seen)
 	case *types.Slice:
