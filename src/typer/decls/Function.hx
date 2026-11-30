@@ -100,6 +100,7 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 			// go over combination
 			final named = func.recvTypeParams.length == 0 && func.specialize != null;
 			final names = new Map<String, Bool>();
+			final signatures = new Map<String, Bool>();
 			var count = 0;
 			for (comboList in combos) {
 				final implName = named ? func.name
@@ -109,9 +110,10 @@ function typeFunctionEmit(func:IntermediateFunctionType, disableGenericCasting:B
 					continue;
 				names[implName] = true;
 				final funcs = typeGenericFunction(func, finalDoc, comboList, genericTypes, access, info, implName, named);
-				// Overloads that only differ by an unused type parameter can't coexist
+				// Calls name the specialization, so overloads with the same
+				// arguments (type parameter only in the result) are dropped.
 				for (f in funcs)
-					if (!(named && func.ambiguous == true && f.name == func.name))
+					if (!named || f.name != func.name || !signatures.exists(signature(f)) && (signatures[signature(f)] = true))
 						defs.push(f);
 			}
 			return defs;
@@ -401,6 +403,14 @@ private function resolveTypeParams(t:GoType, map:Map<String, GoType>):GoType {
 	}
 }
 
+private function signature(def:TypeDefinition):String {
+	final printer = new haxe.macro.Printer();
+	return switch def.kind {
+		case TDField(FFun(f), _): f.args.map(arg -> printer.printComplexType(arg.type)).join(",");
+		default: "";
+	}
+}
+
 // Calls to specializations that overloads can't tell apart use this suffix.
 function specializationSuffix(types:Array<GoType>, info:Info):String {
 	final printer = new haxe.macro.Printer();
@@ -427,6 +437,22 @@ private function haxeIdentity(t:GoType):GoType {
 		case named(_, _, underlying, _, _.get() => params) if ((params == null || params.length == 0)
 			&& !getUnderlying(underlying).match(structType(_) | interfaceType(_, _) | invalidType)):
 			haxeIdentity(underlying);
+		case sliceType(_.get() => elem):
+			final elem = haxeIdentity(elem);
+			sliceType({get: () -> elem});
+		case pointerType(_.get() => elem):
+			final elem = haxeIdentity(elem);
+			pointerType({get: () -> elem});
+		case refType(_.get() => elem):
+			final elem = haxeIdentity(elem);
+			refType({get: () -> elem});
+		case arrayType(_.get() => elem, len):
+			final elem = haxeIdentity(elem);
+			arrayType({get: () -> elem}, len);
+		case mapType(_.get() => key, _.get() => value):
+			final key = haxeIdentity(key);
+			final value = haxeIdentity(value);
+			mapType({get: () -> key}, {get: () -> value});
 		default:
 			t;
 	}

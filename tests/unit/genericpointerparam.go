@@ -25,4 +25,28 @@ func main() {
 	println(len(one), one[0].name, len(single[symbol](nil)))
 	n := 4
 	println(*single(&n)[0])
+	more()
+}
+
+type kind string
+
+type box struct{ n int }
+
+func derefOr[T any](v *T) T {
+	if v != nil {
+		return *v
+	}
+	var zero T
+	return zero
+}
+
+func cast[T any](b *box) *T {
+	return any(b).(*T)
+}
+
+func more() {
+	kinds := []kind{"a"}
+	names := []string{"b"}
+	println(derefOr(&kinds)[0], derefOr(&names)[0], derefOr[[]kind](nil) == nil)
+	println(cast[box](&box{3}).n)
 }
