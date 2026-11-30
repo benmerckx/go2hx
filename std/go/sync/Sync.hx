@@ -84,7 +84,7 @@ function loadOrStore(_m,_key,_value):{_0:go.AnyInterface, _1:Bool} {
 }
 
 @:recv(Map_)
-function loadAndDelete(_m,_key,_value):{_0:go.AnyInterface, _1:Bool} {
+function loadAndDelete(_m,_key):{_0:go.AnyInterface, _1:Bool} {
 	@:privateAccess _m.mapMutex.lock();
 	if (@:privateAccess _m.map.exists(_key)) {
 		final oldValue = @:privateAccess _m.map.get(_key);
@@ -94,6 +94,45 @@ function loadAndDelete(_m,_key,_value):{_0:go.AnyInterface, _1:Bool} {
 	}else{
 		@:privateAccess _m.mapMutex.unlock();
 		return {_0: null, _1: false};
+	}
+}
+
+@:recv(Map_)
+function clear(_m) {
+	@:privateAccess _m.mapMutex.lock();
+	@:privateAccess _m.map.clear();
+	@:privateAccess _m.mapMutex.unlock();
+}
+
+@:recv(Map_)
+function compareAndSwap(_m, _key, _old, _new_) {
+	@:privateAccess _m.mapMutex.lock();
+	try {
+		final map = @:privateAccess _m.map;
+		final matches = map.exists(_key) && map.get(_key) == _old;
+		if (matches)
+			map.set(_key, _new_);
+		@:privateAccess _m.mapMutex.unlock();
+		return matches;
+	} catch (e:Dynamic) {
+		@:privateAccess _m.mapMutex.unlock();
+		throw e;
+	}
+}
+
+@:recv(Map_)
+function compareAndDelete(_m, _key, _old) {
+	@:privateAccess _m.mapMutex.lock();
+	try {
+		final map = @:privateAccess _m.map;
+		final matches = map.exists(_key) && map.get(_key) == _old;
+		if (matches)
+			map.remove(_key);
+		@:privateAccess _m.mapMutex.unlock();
+		return matches;
+	} catch (e:Dynamic) {
+		@:privateAccess _m.mapMutex.unlock();
+		throw e;
 	}
 }
 

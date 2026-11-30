@@ -33,6 +33,11 @@ function typeType(spec:GoAst.TypeSpec, info:Info, local:Bool = false, hash:UInt 
 		case "StructType":
 			var struct:GoAst.StructType = spec.type;
 			var fields = typer.fields.FieldList.typeFieldListFields(struct.fields, info, [APublic], true);
+			if (patchName == "sync:Map_") {
+				// The Haxe implementation supplies its own map and lock.
+				// Current Go stores its private HashTrieMap in this field.
+				fields = fields.filter(field -> field.name != "_m");
+			}
 			var meta:Metadata = [{name: ":structInit", pos: null}];
 			info.renameIdents[spec.name.name] = splitDepFullPathName(name + "_static_extension", info);
 			info.classNames[spec.name.name] = splitDepFullPathName(name + "_static_extension", info);
