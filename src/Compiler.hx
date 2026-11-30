@@ -51,7 +51,7 @@ function receivedData(buff:Bytes) {
 	final module = typer.Package.typePackage(data, instance);
 	final typePackageTime = measureTime();
 	// generate the code
-	final interopPackage = gen.CodeGen.create(instance.localPath + instance.outputPath, module, instance.root);
+	final interopPackage = gen.CodeGen.create(outputDir(instance), module, instance.root);
 	mutex.acquire();
 	if (retainModules)
 		modules.push(module);
@@ -73,7 +73,7 @@ function receivedData(buff:Bytes) {
  * @param instance 
  */
 function end(instance:CompilerInstanceData) {
-	gen.Std.moveStd(instance.localPath + instance.outputPath);
+	gen.Std.moveStd(outputDir(instance));
 	// create gotype module
 	final module:typer.HaxeAst.Module = {
 		path: "gotype",
@@ -82,7 +82,7 @@ function end(instance:CompilerInstanceData) {
 		name: "gotype",
 		checksum: "",
 	};
-	gen.CodeGen.create(instance.localPath + instance.outputPath, module, instance.root);
+	gen.CodeGen.create(outputDir(instance), module, instance.root);
 	Sys.setCwd(instance.localPath);
 	if (instance.hxbBool) {
 		gen.Hxb.generateHxb(instance);
@@ -387,6 +387,10 @@ function startGo4hx(port:Int) {
 		#end
 	}
 }
+
+// -output relative to the package's directory, or absolute
+function outputDir(instance:CompilerInstanceData):String
+	return haxe.io.Path.isAbsolute(instance.outputPath) ? instance.outputPath : instance.localPath + instance.outputPath;
 
 var useThreadPool = false;
 /**
