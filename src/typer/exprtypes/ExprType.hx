@@ -1115,6 +1115,10 @@ function addPointerSuffix(ct:ComplexType, info:Info) {
 	}
 }
 
+// a definition of the reflected types' package (each is a module of its own)
+private function gotypePath(name:String):String
+	return '_internal.gotype.Gotype_${name.toLowerCase()}.$name';
+
 // the signatures reflectMethod has emitted, per compile (its shared type data)
 final signatureNames = new haxe.ds.ObjectMap<{}, Map<String, Bool>>();
 
@@ -1130,20 +1134,24 @@ private function reflectMethod(method:MethodType, info:Info, paths:Array<String>
 	var emitted = signatureNames.get(info.reflectTypesData);
 	if (emitted == null)
 		signatureNames.set(info.reflectTypesData, emitted = []);
+	final refName = defName + "_ref", cacheName = defName + "_cache";
 	if (!emitted.exists(defName)) {
 		emitted[defName] = true;
-		info.reflectTypesData.defs.push({
-			name: defName,
-			pos: null,
-			fields: [],
-			pack: [],
-			meta: [{name: ":noCompletion", pos: null}],
-			kind: TDField(FVar(null, t)),
-		});
+		final meta = [{name: ":noCompletion", pos: null}];
+		final cache = macro $i{gotypePath(cacheName)};
+		final sig = macro $i{gotypePath(defName)};
+		final ref = macro $cache ??= {get: () -> $sig};
+		info.reflectTypesData.defs.push({name: defName, pos: null, fields: [], pack: [], meta: meta, kind: TDField(FVar(null, t))});
+		// (a reference made on first use: a function, not a variable, as
+		// the types' initializers run in no particular order)
+		info.reflectTypesData.defs.push({name: cacheName, pos: null, fields: [], pack: [], meta: meta,
+			kind: TDField(FVar(macro :Null<go._internal.internal.reflect.GoType.GoTypeRef<go._internal.internal.reflect.GoType>>, null))});
+		info.reflectTypesData.defs.push({name: refName, pos: null, fields: [], pack: [], meta: meta,
+			kind: TDField(FFun({args: [], ret: null, expr: macro return $ref}))});
 	}
 	Compiler.mutex.release();
-	final shared = macro $i{'_internal.gotype.Gotype_${defName.toLowerCase()}.$defName'};
-	return macro new go._internal.internal.reflect.MethodType($name, {get: () -> $shared}, go._internal.internal.reflect.MethodType.noRecv);
+	final shared = macro $i{gotypePath(refName)};
+	return macro new go._internal.internal.reflect.MethodType($name, $shared(), go._internal.internal.reflect.MethodType.noRecv);
 }
 
 function toReflectType(t:GoType, info:Info, paths:Array<String>, equalityBool:Bool):MacroExpr {
@@ -1244,8 +1252,8 @@ function toReflectType(t:GoType, info:Info, paths:Array<String>, equalityBool:Bo
 			final variadic = variadic ? macro true : macro false;
 			final params = macro $a{params.get().map(param -> toReflectType(param, info, paths.copy(), equalityBool))};
 			final results = macro $a{results.get().map(result -> toReflectType(result, info, paths.copy(), equalityBool))};
-			final recv = macro go._internal.internal.reflect.GoType.invalidType; // toReflectType(recv, info, paths.copy());
-			macro go._internal.internal.reflect.GoType.signature($variadic, {get: () -> $params}, {get: () -> $results}, {get: () -> $recv});
+			macro go._internal.internal.reflect.GoType.signature($variadic, {get: () -> $params}, {get: () -> $results},
+				go._internal.internal.reflect.MethodType.noRecv);
 		case structType(fields):
 			var exprs:Array<Expr> = [];
 			for (field in fields) {
