@@ -7,6 +7,7 @@ package typer.exprs;
  * @see https://go.dev/ref/spec#Selectors
  */
 function typeSelectorExpr(expr:GoAst.SelectorExpr, info:Info):MacroExpr { // EField
+	expr.x = GoAst.escapeParensRaw(expr.x);
 	final kind = selectorKind(expr);
 	if (expr.sel.objPath != null && kind != GoAst.ObjKind.typ) {
 		// Imports are scoped to a Go source file. The serialized object carries
@@ -15,7 +16,6 @@ function typeSelectorExpr(expr:GoAst.SelectorExpr, info:Info):MacroExpr { // EFi
 		return macro $i{name};
 	}
 	var selName = typer.exprs.Ident.nameIdent(expr.sel.name, false, false, info, false, true);
-	expr.x = GoAst.escapeParensRaw(expr.x);
 	var x = typer.exprs.Expr.typeExpr(expr.x, info);
 	// if ident is type
 	if (kind == GoAst.ObjKind.typ) {

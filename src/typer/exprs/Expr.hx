@@ -101,6 +101,15 @@ function typeOp(token:GoAst.Token):Binop {
 function explicitConversion(fromType:GoType, toType:GoType, expr:Expr, info:Info, passCopy:Bool = true):MacroExpr {
 	fromType = cleanType(fromType);
 	toType = cleanType(toType);
+	if (fromType != null && toType != null) {
+		switch [fromType, toType] {
+			case [pointerType(_.get() => refType(_.get() => elem)), pointerType(_.get() => pointerType(_))]:
+				final adapted = adaptReferenceSlot(expr, elem, info);
+				if (adapted != null)
+					return adapted;
+			default:
+		}
+	}
 	if (expr != null) {
 		switch expr.expr {
 			case EBinop(_, _, _):
@@ -229,6 +238,42 @@ function explicitConversion(fromType:GoType, toType:GoType, expr:Expr, info:Info
 		default:
 	}
 	return y;
+}
+
+// A generic **T stores *T as a Pointer, while a concrete *struct is already
+// a reference. Read and write through the caller's slot in both representations.
+private function adaptReferenceSlot(expr:Expr, elem:GoType, info:Info):Expr {
+	final copy = switch getUnderlying(elem) {
+		case structType(fields):
+			final writes = fields.map(field -> {
+				final name = field.name;
+				macro __ref.$name = __value.$name;
+			});
+			macro $b{writes};
+		case arrayType(_, _), sliceType(_), mapType(_, _):
+			macro __ref.__setData__(__value);
+		default:
+			return null;
+	};
+	final elementType = toComplexType(elem, info);
+	final pointerType = toComplexType(GoType.pointerType({get: () -> elem}), info);
+	return macro {
+		final __slot = $expr;
+		if (__slot == null) {
+			null;
+		} else {
+			new go.Pointer(function():$pointerType {
+				final __ref = __slot.value;
+				return __ref == null ? null : new go.Pointer(() -> __ref, function(__value:$elementType) {
+					$copy;
+					return __value;
+				}, false, null, __ref);
+			}, function(__value:$pointerType) {
+				__slot.value = __value == null ? null : __value.value;
+				return __value;
+			});
+		}
+	};
 }
 
 function toAnyInterface(x:Expr, t:GoType, info:Info, needWrapping:Bool = true):MacroExpr {
