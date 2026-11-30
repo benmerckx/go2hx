@@ -194,8 +194,7 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 									default:
 								}
 							}
-							final adapted = adaptGenericCallback(args[i], fromType, toType, true, info);
-							args[i] = adapted ?? typer.exprs.Expr.explicitConversion(fromType, toType, args[i], info);
+							args[i] = typer.exprs.Expr.explicitConversion(fromType, toType, args[i], info);
 							final arg = exprArgs[i - skip];
 							final typeArgs = switch arg?.id {
 								case "Ident": arg.typeArgs;
@@ -209,6 +208,7 @@ function typeCallExpr(expr:GoAst.CallExpr, info:Info):MacroExpr {
 									default:
 								}
 							}
+							args[i] = adaptGenericCallback(args[i], fromType, toType, true, info) ?? args[i];
 						}
 					default:
 				}
